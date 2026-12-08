@@ -1,13 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   Modal,
   TouchableOpacity,
-  ScrollView,
+  FlatList,
   TextInput,
-  TouchableWithoutFeedback,
   KeyboardAvoidingView,
   Platform,
   Dimensions,
@@ -52,6 +51,7 @@ export const DocumentSelectSheet: React.FC<DocumentSelectSheetProps> = ({
   const muted = accentMutedColor || colors.primaryMuted;
 
   const filteredDocs = useMemo(() => {
+    if (!visible) return [];
     const q = search.toLowerCase().trim();
     if (!q) return documents;
     return documents.filter((d) => {
@@ -62,13 +62,74 @@ export const DocumentSelectSheet: React.FC<DocumentSelectSheetProps> = ({
         : String(d.departments || '').toLowerCase();
       return docNo.includes(q) || org.includes(q) || depts.includes(q);
     });
-  }, [search, documents]);
+  }, [visible, search, documents]);
 
-  const handleSelect = (doc: DocumentType) => {
-    onSelectDocument(doc);
-    setSearch('');
-    onClose();
-  };
+  const handleSelect = useCallback(
+    (doc: DocumentType) => {
+      onSelectDocument(doc);
+      setSearch('');
+      onClose();
+    },
+    [onSelectDocument, onClose]
+  );
+
+  const renderDocItem = useCallback(
+    ({ item: doc, index: idx }: { item: DocumentType; index: number }) => {
+      const docNumber = doc.doc_no || doc.document_number || 'N/A';
+      const orgName = doc.organization_name || 'General Logistics';
+      const depts: string[] = Array.isArray(doc.departments)
+        ? doc.departments
+        : typeof doc.departments === 'string' && (doc.departments as string).length > 0
+        ? (doc.departments as string).split(',').map((s: string) => s.trim())
+        : [];
+
+      return (
+        <TouchableOpacity
+          style={[
+            styles.docItem,
+            {
+              borderBottomColor: colors.border,
+              backgroundColor: idx % 2 === 1 ? colors.surface3 : 'transparent',
+            },
+          ]}
+          activeOpacity={0.7}
+          onPress={() => handleSelect(doc)}
+        >
+          <View style={[styles.docIconWrap, { backgroundColor: muted }]}>
+            <Ionicons name="document-text" size={18} color={accent} />
+          </View>
+
+          <View style={styles.docInfo}>
+            <Text style={[styles.docNo, { color: colors.textPrimary }]}>
+              {docNumber}
+            </Text>
+            <Text
+              style={[styles.orgName, { color: colors.textSecondary }]}
+              numberOfLines={1}
+            >
+              {orgName}
+            </Text>
+            {depts.length > 0 && (
+              <Text style={[styles.deptCount, { color: colors.textMuted }]}>
+                {depts.length} {t('department(s) available')}
+              </Text>
+            )}
+          </View>
+
+          <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+        </TouchableOpacity>
+      );
+    },
+    [colors, muted, accent, t, handleSelect]
+  );
+
+  const keyExtractor = useCallback(
+    (doc: DocumentType, idx: number) =>
+      String(doc.id ?? `${doc.doc_no || doc.document_number || 'doc'}-${idx}`),
+    []
+  );
+
+  if (!visible) return null;
 
   return (
     <Modal
@@ -77,21 +138,24 @@ export const DocumentSelectSheet: React.FC<DocumentSelectSheetProps> = ({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={styles.overlay}>
-          <TouchableWithoutFeedback>
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              style={[
-                styles.sheetContainer,
-                {
-                  backgroundColor: colors.surface2,
-                  borderColor: colors.border,
-                  paddingBottom: Math.max(insets.bottom, 16),
-                  maxHeight: SCREEN_HEIGHT * 0.85,
-                },
-              ]}
-            >
+      <View style={styles.overlay}>
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={onClose}
+        />
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[
+            styles.sheetContainer,
+            {
+              backgroundColor: colors.surface2,
+              borderColor: colors.border,
+              paddingBottom: Math.max(insets.bottom, 16),
+              maxHeight: SCREEN_HEIGHT * 0.85,
+            },
+          ]}
+        >
               {/* Handle */}
               <View style={[styles.handle, { backgroundColor: colors.border }]} />
 
@@ -141,81 +205,33 @@ export const DocumentSelectSheet: React.FC<DocumentSelectSheetProps> = ({
               </View>
 
               {/* Document List */}
-              <ScrollView
-                style={styles.docList}
-                contentContainerStyle={styles.docListContent}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={true}
-              >
-                {filteredDocs.length === 0 ? (
-                  <View style={styles.emptyWrap}>
-                    <Ionicons name="document-text-outline" size={32} color={colors.textMuted} />
-                    <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                      {t('No documents found')}
-                    </Text>
-                    <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-                      {t('Try searching with another document number')}
-                    </Text>
-                  </View>
-                ) : (
-                  filteredDocs.map((doc, idx) => {
-                    const docNumber = doc.doc_no || doc.document_number || 'N/A';
-                    const orgName = doc.organization_name || 'General Logistics';
-                    const depts: string[] = Array.isArray(doc.departments)
-                      ? doc.departments
-                      : typeof doc.departments === 'string' && (doc.departments as string).length > 0
-                      ? (doc.departments as string).split(',').map((s: string) => s.trim())
-                      : [];
-
-                    return (
-                      <TouchableOpacity
-                        key={doc.id || `${docNumber}-${idx}`}
-                        style={[
-                          styles.docItem,
-                          {
-                            borderBottomColor: colors.border,
-                            backgroundColor: idx % 2 === 1 ? colors.surface3 : 'transparent',
-                          },
-                        ]}
-                        activeOpacity={0.7}
-                        onPress={() => handleSelect(doc)}
-                      >
-                        <View
-                          style={[
-                            styles.docIconWrap,
-                            { backgroundColor: muted },
-                          ]}
-                        >
-                          <Ionicons name="document-text" size={18} color={accent} />
-                        </View>
-
-                        <View style={styles.docInfo}>
-                          <Text style={[styles.docNo, { color: colors.textPrimary }]}>
-                            {docNumber}
-                          </Text>
-                          <Text
-                            style={[styles.orgName, { color: colors.textSecondary }]}
-                            numberOfLines={1}
-                          >
-                            {orgName}
-                          </Text>
-                          {depts.length > 0 && (
-                            <Text style={[styles.deptCount, { color: colors.textMuted }]}>
-                              {depts.length} {t('department(s) available')}
-                            </Text>
-                          )}
-                        </View>
-
-                        <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
-                      </TouchableOpacity>
-                    );
-                  })
-                )}
-              </ScrollView>
+              {filteredDocs.length === 0 ? (
+                <View style={styles.emptyWrap}>
+                  <Ionicons name="document-text-outline" size={32} color={colors.textMuted} />
+                  <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+                    {t('No documents found')}
+                  </Text>
+                  <Text style={[styles.emptySub, { color: colors.textMuted }]}>
+                    {t('Try searching with another document number')}
+                  </Text>
+                </View>
+              ) : (
+                <FlatList
+                  data={filteredDocs}
+                  renderItem={renderDocItem}
+                  keyExtractor={keyExtractor}
+                  style={styles.docList}
+                  contentContainerStyle={styles.docListContent}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={true}
+                  initialNumToRender={15}
+                  maxToRenderPerBatch={15}
+                  windowSize={5}
+                  removeClippedSubviews={true}
+                />
+              )}
             </KeyboardAvoidingView>
-          </TouchableWithoutFeedback>
-        </View>
-      </TouchableWithoutFeedback>
+      </View>
     </Modal>
   );
 };
@@ -252,7 +268,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   subtitle: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     marginTop: 2,
   },
@@ -271,32 +287,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderRadius: borderRadius.lg,
     borderWidth: 1,
-    height: 42,
+    height: 38,
     gap: 8,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
   },
   docList: {
     flexGrow: 0,
   },
   docListContent: {
-    paddingBottom: 20,
+    paddingBottom: 12,
   },
   docItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
     borderBottomWidth: 1,
-    gap: 12,
+    gap: 10,
   },
   docIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: borderRadius.md,
+    width: 32,
+    height: 32,
+    borderRadius: borderRadius.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -304,17 +320,17 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   docNo: {
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   orgName: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '500',
     marginTop: 2,
   },
   deptCount: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     marginTop: 2,
   },
@@ -325,11 +341,11 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   emptyText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
   },
   emptySub: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
   },
 });

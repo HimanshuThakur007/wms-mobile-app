@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,6 +22,7 @@ export interface AppHeaderProps {
   // Document Number & Department chips
   docNumber?: string;
   departments?: string[];
+  maxVisibleDepartments?: number;
 
   // Right Badge / Counter Box
   countNumber?: number;
@@ -58,6 +59,7 @@ export function AppHeader({
   moduleTagColor,
   docNumber,
   departments = [],
+  maxVisibleDepartments = 2,
   countNumber,
   countLabel,
   countColor,
@@ -77,8 +79,13 @@ export function AppHeader({
   accentColor,
 }: AppHeaderProps) {
   const router = useRouter();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { t } = useLanguage();
+  const [showAllDepts, setShowAllDepts] = useState(false);
+
+  const maxDepts = Math.max(1, maxVisibleDepartments);
+  const hasMoreDepts = departments.length > maxDepts;
+  const displayedDepts = showAllDepts ? departments : departments.slice(0, maxDepts);
 
   const handleBack = () => {
     if (onBack) {
@@ -94,35 +101,77 @@ export function AppHeader({
 
   const hasProgress = progressPct !== undefined || packedQty !== undefined;
   const hasBoxNav = Boolean(currentBoxStr);
+  const isCompactSingleRow = Boolean(title && !docNumber && !hasProgress && !hasBoxNav && countNumber === undefined && departments.length === 0);
 
   return (
     <View style={styles.container}>
       {/* ── Main Top Section ────────────────────────────────────────── */}
-      <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        {/* Top Row: Back button, Logo, Header Actions */}
-        <View style={styles.headerTopRow}>
-          {showBack ? (
-            <TouchableOpacity
-              onPress={handleBack}
-              style={styles.backBtn}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Ionicons name="chevron-back" size={18} color={colors.textSecondary} />
-              <Text style={[styles.backBtnText, { color: colors.textSecondary }]}>{t('Back')}</Text>
-            </TouchableOpacity>
-          ) : (
-            <View style={{ flex: 1 }} />
-          )}
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: isDark ? '#151E29' : colors.surface2,
+            borderBottomColor: `${tagAccent}40`,
+            borderTopWidth: 2.5,
+            borderTopColor: tagAccent,
+          },
+        ]}
+      >
+        {/* Top Row: Back button, (optional inline title), Logo, Header Actions */}
+        <View style={[styles.headerTopRow, isCompactSingleRow && { marginBottom: 0 }]}>
+          <View style={styles.topLeftRow}>
+            {showBack && (
+              <TouchableOpacity
+                onPress={handleBack}
+                style={[
+                  styles.backBtn,
+                  isCompactSingleRow && [
+                    styles.backBtnPill,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                  ],
+                ]}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons name="chevron-back" size={17} color={colors.textPrimary} />
+                {!isCompactSingleRow && (
+                  <Text style={[styles.backBtnText, { color: colors.textSecondary }]}>{t('Back')}</Text>
+                )}
+              </TouchableOpacity>
+            )}
+            {isCompactSingleRow && (
+              <View style={{ flex: 1, minWidth: 0 }}>
+                {moduleTag && (
+                  <View
+                    style={[
+                      styles.inlineTagPill,
+                      {
+                        backgroundColor: `${tagAccent}18`,
+                        borderColor: `${tagAccent}38`,
+                      },
+                    ]}
+                  >
+                    <View style={[styles.livePulse, { backgroundColor: tagAccent }]} />
+                    <Text style={[styles.moduleTag, { color: tagAccent }]} numberOfLines={1}>
+                      {t(moduleTag)}
+                    </Text>
+                  </View>
+                )}
+                <Text style={[styles.compactTitleText, { color: colors.textPrimary }]} numberOfLines={1} ellipsizeMode="tail">
+                  {t(title!)}
+                </Text>
+              </View>
+            )}
+          </View>
 
           <View style={styles.topRightRow}>
             {rightElement}
-            {showLogo && <BrandLogo size={28} rounded />}
+            {showLogo && !(isCompactSingleRow && showBack) && <BrandLogo size={26} rounded />}
             {showActions && <HeaderActions showLogout={showLogout} />}
           </View>
         </View>
 
-        {/* Title / Module Tag / Doc Info Row */}
-        {(title || moduleTag || docNumber || countNumber !== undefined) && (
+        {/* Title / Module Tag / Doc Info Row (for scanning / detailed headers) */}
+        {!isCompactSingleRow && (title || moduleTag || docNumber || countNumber !== undefined) && (
           <View style={styles.docInfoRow}>
             <View style={{ flex: 1, minWidth: 0 }}>
               {moduleTag && (
@@ -152,11 +201,41 @@ export function AppHeader({
 
               {departments.length > 0 && (
                 <View style={styles.deptsRow}>
-                  {departments.map((d) => (
+                  {displayedDepts.map((d) => (
                     <View key={d} style={[styles.deptChip, { backgroundColor: `${tagAccent}15` }]}>
                       <Text style={[styles.deptChipText, { color: tagAccent }]} numberOfLines={1}>{t(d)}</Text>
                     </View>
                   ))}
+
+                  {hasMoreDepts && (
+                    <TouchableOpacity
+                      onPress={() => setShowAllDepts(!showAllDepts)}
+                      style={[
+                        styles.deptChip,
+                        styles.deptToggleChip,
+                        {
+                          backgroundColor: showAllDepts ? `${tagAccent}22` : colors.surface2,
+                          borderColor: showAllDepts ? tagAccent : colors.border,
+                        },
+                      ]}
+                      activeOpacity={0.7}
+                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    >
+                      <Text
+                        style={[
+                          styles.deptChipText,
+                          { color: showAllDepts ? tagAccent : colors.textSecondary },
+                        ]}
+                      >
+                        {showAllDepts ? t('Show less') : `+${departments.length - maxDepts} ${t('more')}`}
+                      </Text>
+                      <Ionicons
+                        name={showAllDepts ? 'chevron-up' : 'chevron-down'}
+                        size={10}
+                        color={showAllDepts ? tagAccent : colors.textSecondary}
+                      />
+                    </TouchableOpacity>
+                  )}
                 </View>
               )}
             </View>
@@ -263,43 +342,80 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   header: {
-    borderBottomWidth: 1,
-    paddingHorizontal: spacing.lg,
-    paddingTop: 8,
-    paddingBottom: 10,
+    borderBottomWidth: 1.5,
+    paddingHorizontal: spacing.md,
+    paddingTop: 6,
+    paddingBottom: 7,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 3,
   },
   headerTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 4,
+    gap: 8,
+  },
+  topLeftRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
+  },
+  inlineTagPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 999,
+    borderWidth: 1,
+    marginBottom: 2,
+  },
+  backBtnPill: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  compactTitleText: {
+    fontSize: 15,
+    fontFamily: monoFont,
+    fontWeight: '800',
   },
   topRightRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 2,
   },
   backBtnText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '600',
   },
   docInfoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
-    marginTop: 4,
-    gap: 12,
+    marginTop: 2,
+    gap: 10,
   },
   statusLiveRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
+    gap: 5,
+    marginBottom: 2,
   },
   livePulse: {
     width: 6,
@@ -307,19 +423,20 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   moduleTag: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontFamily: monoFont,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   docNoText: {
-    fontSize: 18,
+    fontSize: 16,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   subtitleText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
+    fontWeight: '700',
     marginTop: 2,
   },
   deptsRow: {
@@ -333,8 +450,14 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: borderRadius.sm,
   },
+  deptToggleChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    borderWidth: 1,
+  },
   deptChipText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -355,19 +478,19 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   scannedCountLabel: {
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: monoFont,
     fontWeight: '700',
     textTransform: 'uppercase',
   },
   progressSection: {
-    marginTop: 10,
+    marginTop: 6,
   },
   progressLabelRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 3,
   },
   progressLabel: {
     fontSize: 11,
@@ -379,28 +502,28 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   progressBarTrack: {
-    height: 6,
-    borderRadius: 3,
+    height: 4,
+    borderRadius: 2,
     overflow: 'hidden',
   },
   progressBarFill: {
     height: '100%',
-    borderRadius: 3,
+    borderRadius: 2,
   },
   boxNavBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderBottomWidth: 1,
   },
   boxNavBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 7,
     borderWidth: 1,
     gap: 4,
   },
@@ -408,43 +531,43 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   boxNavBtnText: {
-    fontSize: 12,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '700',
   },
   currentBoxCenter: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   boxIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
+    width: 26,
+    height: 26,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
   currentBoxLabel: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontFamily: monoFont,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   currentBoxNum: {
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   boxNavBtnNext: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 7,
     gap: 4,
   },
   boxNavBtnNextText: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '800',
     color: '#0B0F14',

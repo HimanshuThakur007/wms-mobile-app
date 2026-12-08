@@ -268,7 +268,7 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   docText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
     fontFamily: monoFont,
   },
@@ -283,11 +283,11 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   progressLabel: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '600',
   },
   percentText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
     fontFamily: monoFont,
   },
@@ -309,7 +309,7 @@ const styles = StyleSheet.create({
     minHeight: 24,
   },
   statusText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '500',
     textAlign: 'center',
   },
@@ -324,7 +324,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   itemCountText: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '600',
     color: '#10B981',
   },

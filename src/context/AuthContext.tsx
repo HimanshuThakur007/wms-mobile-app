@@ -2,12 +2,14 @@ import React, { createContext, useContext, useState, useEffect } from "react";
 import { User, AuthState } from "../types";
 import { loginUser } from "../services/api";
 import { SafeStorage } from "../utils/storage";
+import { getDeviceId } from "../utils/deviceId";
 
 export const USER_STORAGE_KEY = "market99_user";
 export const TOKEN_STORAGE_KEY = "market99_token";
 export const CREDENTIALS_STORAGE_KEY = "market99_saved_credentials";
 
 interface AuthContextType extends AuthState {
+  deviceId: string | null;
   login: (
     email: string,
     pass: string,
@@ -24,11 +26,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const [user, setUser] = useState<User | null>(null);
+  const [deviceId, setDeviceId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     restoreSession();
+    getDeviceId()
+      .then((id) => {
+        console.log("DEVICE ID:", id);
+        setDeviceId(id);
+      })
+      .catch((err) => {
+        console.log("DEVICE ID INIT ERROR:", err);
+      });
   }, []);
 
   const restoreSession = async () => {
@@ -146,6 +157,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     <AuthContext.Provider
       value={{
         user,
+        deviceId,
         isAuthenticated: !!user,
         isLoading,
         error,

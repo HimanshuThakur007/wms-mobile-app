@@ -1,13 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   Modal,
   TouchableOpacity,
-  ScrollView,
+  FlatList,
   TextInput,
-  TouchableWithoutFeedback,
   KeyboardAvoidingView,
   Platform,
   Dimensions,
@@ -53,13 +52,65 @@ export const DepartmentSelectSheet: React.FC<DepartmentSelectSheetProps> = ({
   const muted = accentMutedColor || colors.primaryMuted;
 
   const filteredDepts = useMemo(() => {
+    if (!visible) return [];
     const q = search.toLowerCase().trim();
     if (!q) return departments;
     return departments.filter((d) => d.toLowerCase().includes(q));
-  }, [search, departments]);
+  }, [visible, search, departments]);
 
   const allSelected =
     departments.length > 0 && selectedDepartments.length === departments.length;
+
+  const renderDeptItem = useCallback(
+    ({ item: dept }: { item: string }) => {
+      const isSelected = selectedDepartments.includes(dept);
+
+      return (
+        <TouchableOpacity
+          style={[
+            styles.deptItem,
+            {
+              borderBottomColor: colors.border,
+              backgroundColor: isSelected ? muted : 'transparent',
+            },
+          ]}
+          activeOpacity={0.7}
+          onPress={() => onToggleDepartment(dept)}
+        >
+          <View
+            style={[
+              styles.checkbox,
+              {
+                backgroundColor: isSelected ? accent : 'transparent',
+                borderColor: isSelected ? accent : colors.border,
+              },
+            ]}
+          >
+            {isSelected && (
+              <Ionicons name="checkmark" size={14} color="#FFFFFF" />
+            )}
+          </View>
+
+          <Text
+            style={[
+              styles.deptName,
+              {
+                color: isSelected ? colors.textPrimary : colors.textSecondary,
+                fontWeight: isSelected ? '700' : '500',
+              },
+            ]}
+          >
+            {dept}
+          </Text>
+        </TouchableOpacity>
+      );
+    },
+    [selectedDepartments, colors, muted, accent, onToggleDepartment]
+  );
+
+  const keyExtractor = useCallback((dept: string, idx: number) => `${dept}-${idx}`, []);
+
+  if (!visible) return null;
 
   return (
     <Modal
@@ -68,20 +119,23 @@ export const DepartmentSelectSheet: React.FC<DepartmentSelectSheetProps> = ({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={styles.overlay}>
-          <TouchableWithoutFeedback>
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              style={[
-                styles.sheetContainer,
-                {
-                  backgroundColor: colors.surface2,
-                  borderColor: colors.border,
-                  maxHeight: SCREEN_HEIGHT * 0.85,
-                },
-              ]}
-            >
+      <View style={styles.overlay}>
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={onClose}
+        />
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[
+            styles.sheetContainer,
+            {
+              backgroundColor: colors.surface2,
+              borderColor: colors.border,
+              maxHeight: SCREEN_HEIGHT * 0.85,
+            },
+          ]}
+        >
               {/* Handle */}
               <View style={[styles.handle, { backgroundColor: colors.border }]} />
 
@@ -166,65 +220,27 @@ export const DepartmentSelectSheet: React.FC<DepartmentSelectSheetProps> = ({
               )}
 
               {/* Department List */}
-              <ScrollView
-                style={styles.deptList}
-                contentContainerStyle={styles.deptListContent}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={true}
-              >
-                {filteredDepts.length === 0 ? (
-                  <View style={styles.emptyWrap}>
-                    <Text style={[styles.emptyText, { color: colors.textMuted }]}>
-                      {t('No departments available')}
-                    </Text>
-                  </View>
-                ) : (
-                  filteredDepts.map((dept, idx) => {
-                    const isSelected = selectedDepartments.includes(dept);
-
-                    return (
-                      <TouchableOpacity
-                        key={`${dept}-${idx}`}
-                        style={[
-                          styles.deptItem,
-                          {
-                            borderBottomColor: colors.border,
-                            backgroundColor: isSelected ? muted : 'transparent',
-                          },
-                        ]}
-                        activeOpacity={0.7}
-                        onPress={() => onToggleDepartment(dept)}
-                      >
-                        <View
-                          style={[
-                            styles.checkbox,
-                            {
-                              backgroundColor: isSelected ? accent : 'transparent',
-                              borderColor: isSelected ? accent : colors.border,
-                            },
-                          ]}
-                        >
-                          {isSelected && (
-                            <Ionicons name="checkmark" size={14} color="#FFFFFF" />
-                          )}
-                        </View>
-
-                        <Text
-                          style={[
-                            styles.deptName,
-                            {
-                              color: isSelected ? colors.textPrimary : colors.textSecondary,
-                              fontWeight: isSelected ? '700' : '500',
-                            },
-                          ]}
-                        >
-                          {dept}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })
-                )}
-              </ScrollView>
+              {filteredDepts.length === 0 ? (
+                <View style={styles.emptyWrap}>
+                  <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+                    {t('No departments available')}
+                  </Text>
+                </View>
+              ) : (
+                <FlatList
+                  data={filteredDepts}
+                  renderItem={renderDeptItem}
+                  keyExtractor={keyExtractor}
+                  style={styles.deptList}
+                  contentContainerStyle={styles.deptListContent}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={true}
+                  initialNumToRender={15}
+                  maxToRenderPerBatch={15}
+                  windowSize={5}
+                  removeClippedSubviews={true}
+                />
+              )}
 
               {/* Done Button */}
               <View
@@ -249,9 +265,7 @@ export const DepartmentSelectSheet: React.FC<DepartmentSelectSheetProps> = ({
                 </TouchableOpacity>
               </View>
             </KeyboardAvoidingView>
-          </TouchableWithoutFeedback>
-        </View>
-      </TouchableWithoutFeedback>
+      </View>
     </Modal>
   );
 };
@@ -280,17 +294,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+    marginBottom: 8,
   },
   title: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
   },
   subtitle: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
-    marginTop: 2,
+    marginTop: 1,
   },
   closeBtn: {
     width: 28,
@@ -302,34 +316,34 @@ const styles = StyleSheet.create({
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.md,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.lg,
+    marginHorizontal: spacing.md,
+    marginBottom: 8,
+    paddingHorizontal: 10,
+    borderRadius: borderRadius.md,
     borderWidth: 1,
-    height: 42,
+    height: 38,
     gap: 8,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
   },
   selectAllRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 9,
     borderBottomWidth: 1,
-    gap: 12,
+    gap: 10,
   },
   selectAllText: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
   },
   countBadge: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
   },
   deptList: {
@@ -343,10 +357,10 @@ const styles = StyleSheet.create({
   deptItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 9,
     borderBottomWidth: 1,
-    gap: 12,
+    gap: 10,
   },
   checkbox: {
     width: 20,
@@ -357,7 +371,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   deptName: {
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
   },
   emptyWrap: {
@@ -366,7 +380,7 @@ const styles = StyleSheet.create({
     paddingVertical: 30,
   },
   emptyText: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
   },
   footer: {
@@ -381,7 +395,7 @@ const styles = StyleSheet.create({
   },
   doneBtnText: {
     color: '#0B0F14',
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
   },

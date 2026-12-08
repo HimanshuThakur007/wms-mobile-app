@@ -35,7 +35,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   linkText: {
-    fontSize: 14,
+    fontSize: 15,
     color: colors.primary,
     fontWeight: '600',
   },

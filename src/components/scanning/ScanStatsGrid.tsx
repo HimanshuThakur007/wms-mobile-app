@@ -12,7 +12,7 @@ interface ScanStatsGridProps {
   title?: string;
 }
 
-export const ScanStatsGrid: React.FC<ScanStatsGridProps> = ({
+export const ScanStatsGrid: React.FC<ScanStatsGridProps> = React.memo(({
   summary,
   onFilterSelect,
   title,
@@ -47,7 +47,7 @@ export const ScanStatsGrid: React.FC<ScanStatsGridProps> = ({
           ]}
         >
           <Text style={[styles.statBoxVal, { color: colors.primary }]}>{summary.total_items}</Text>
-          <Text style={[styles.statBoxLabel, { color: colors.textMuted }]}>{t('TOTAL', 'TOTAL')}</Text>
+          <Text style={[styles.statBoxLabel, { color: colors.textMuted }]}>{t('TOTAL SKU', 'TOTAL SKU')}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -62,7 +62,7 @@ export const ScanStatsGrid: React.FC<ScanStatsGridProps> = ({
           ]}
         >
           <Text style={[styles.statBoxVal, { color: colors.emerald }]}>{summary.scanned_items}</Text>
-          <Text style={[styles.statBoxLabel, { color: colors.emerald }]}>{t('SCANNED', 'SCANNED')}</Text>
+          <Text style={[styles.statBoxLabel, { color: colors.emerald }]}>{t('SCANNED SKU', 'SCANNED SKU')}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -77,7 +77,7 @@ export const ScanStatsGrid: React.FC<ScanStatsGridProps> = ({
           ]}
         >
           <Text style={[styles.statBoxVal, { color: colors.primary }]}>{summary.packed_qty}</Text>
-          <Text style={[styles.statBoxLabel, { color: colors.textMuted }]}>{t('PACKED', 'PACKED')}</Text>
+          <Text style={[styles.statBoxLabel, { color: colors.textMuted }]}>{t('PACKED QTY', 'PACKED QTY')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -95,7 +95,7 @@ export const ScanStatsGrid: React.FC<ScanStatsGridProps> = ({
           ]}
         >
           <Text style={[styles.statBoxVal, { color: colors.amber }]}>{summary.pending_items}</Text>
-          <Text style={[styles.statBoxLabel, { color: colors.amber }]}>{t('PENDING', 'PENDING')}</Text>
+          <Text style={[styles.statBoxLabel, { color: colors.amber }]}>{t('PENDING SKU', 'PENDING SKU')}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -111,7 +111,7 @@ export const ScanStatsGrid: React.FC<ScanStatsGridProps> = ({
           ]}
         >
           <Text style={[styles.statBoxVal, { color: colors.violet }]}>{summary.revised_items}</Text>
-          <Text style={[styles.statBoxLabel, { color: colors.violet }]}>{t('REVISED', 'REVISED')}</Text>
+          <Text style={[styles.statBoxLabel, { color: colors.violet }]}>{t('REVISED SKU', 'REVISED SKU')}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -127,32 +127,33 @@ export const ScanStatsGrid: React.FC<ScanStatsGridProps> = ({
           ]}
         >
           <Text style={[styles.statBoxVal, { color: colors.red }]}>{summary.cancelled_items}</Text>
-          <Text style={[styles.statBoxLabel, { color: colors.red }]}>{t('CANCELLED', 'CANCELLED')}</Text>
+          <Text style={[styles.statBoxLabel, { color: colors.red }]}>{t('CANCELLED SKU', 'CANCELLED SKU')}</Text>
         </TouchableOpacity>
       </View>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   statsSection: {
-    padding: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderBottomWidth: 1,
   },
   statsSectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 8,
+    marginBottom: 5,
   },
   statsSectionTitle: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
   statsSectionSub: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
   },
   statsGridRow: {
@@ -161,7 +162,7 @@ const styles = StyleSheet.create({
   },
   statBox: {
     flex: 1,
-    paddingVertical: 8,
+    paddingVertical: 5,
     paddingHorizontal: 4,
     borderRadius: borderRadius.md,
     borderWidth: 1,
@@ -175,7 +176,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   statBoxLabel: {
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: monoFont,
     fontWeight: '700',
     marginTop: 2,

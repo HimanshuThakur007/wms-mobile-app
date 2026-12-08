@@ -169,18 +169,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   modalTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.3,
   },
   modalSubtitle: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     marginTop: 1,
   },
   modalLabel: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '800',
     marginBottom: 6,
@@ -210,7 +210,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   stepperSubtext: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     marginBottom: 16,
   },
@@ -227,7 +227,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   modalCancelBtnText: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -239,7 +239,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   modalConfirmBtnText: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '800',
   },

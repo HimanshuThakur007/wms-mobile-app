@@ -138,7 +138,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   errorText: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '600',
   },
 });

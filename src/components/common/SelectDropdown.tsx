@@ -345,7 +345,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   multiTag: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
     color: colors.primary,
     backgroundColor: colors.primarySoft,
@@ -386,7 +386,7 @@ const styles = StyleSheet.create({
     marginRight: spacing.sm,
   },
   triggerText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '600',
     color: colors.textPrimary,
     flex: 1,
@@ -420,13 +420,13 @@ const styles = StyleSheet.create({
     maxWidth: '100%',
   },
   selectedTagText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '700',
     color: colors.primary,
     flexShrink: 1,
   },
   errorText: {
-    fontSize: 11,
+    fontSize: 13,
     color: colors.danger,
     marginTop: 4,
     fontWeight: '600',
@@ -460,7 +460,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   modalSubtitle: {
-    fontSize: 11,
+    fontSize: 13,
     color: colors.textSecondary,
     marginTop: 2,
   },
@@ -488,12 +488,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
   },
   toggleAllText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '700',
     color: colors.primary,
   },
   selectedCountBadge: {
-    fontSize: 11,
+    fontSize: 13,
     color: colors.textSecondary,
     fontWeight: '600',
   },
@@ -537,7 +537,7 @@ const styles = StyleSheet.create({
     marginRight: spacing.sm,
   },
   optionLabel: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
     color: colors.textPrimary,
   },
@@ -545,7 +545,7 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   optionSubtitle: {
-    fontSize: 11,
+    fontSize: 13,
     color: colors.textSecondary,
     marginTop: 2,
   },
@@ -566,7 +566,7 @@ const styles = StyleSheet.create({
   },
   applyBtnText: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
   },
 });

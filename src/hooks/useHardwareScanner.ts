@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { TextInput } from 'react-native';
+import { TextInput, type TextInputInstance } from 'react-native';
 
 interface UseHardwareScannerOptions {
   onProcessBarcode: (code: string) => Promise<void> | void;
@@ -10,7 +10,7 @@ export function useHardwareScanner({
   onProcessBarcode,
   isModalOpen = false,
 }: UseHardwareScannerOptions) {
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const scanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCodeRef = useRef<string>('');
   const lastTimeRef = useRef<number>(0);
@@ -54,8 +54,7 @@ export function useHardwareScanner({
       }
 
       if (processingRef.current) {
-        setItemCode('');
-        barcodeBufferRef.current = '';
+        clearAndRefocus();
         return;
       }
 
@@ -64,8 +63,7 @@ export function useHardwareScanner({
         trimmed.toLowerCase() === lastCodeRef.current.toLowerCase() &&
         now - lastTimeRef.current < 350
       ) {
-        setItemCode('');
-        barcodeBufferRef.current = '';
+        clearAndRefocus();
         return;
       }
 
@@ -78,7 +76,7 @@ export function useHardwareScanner({
         await onProcessBarcode(trimmed);
       } finally {
         processingRef.current = false;
-        barcodeBufferRef.current = '';
+        clearAndRefocus();
         setScanning(false);
       }
     },

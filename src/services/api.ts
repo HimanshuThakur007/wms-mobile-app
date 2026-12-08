@@ -8,7 +8,10 @@ import {
   saveGrnResponseLocally,
   syncPutawayGrnData,
   findPutawayItemLocalOrRemote,
+  ScanningApiScope,
 } from "./localScanningCache";
+
+export type { ScanningApiScope } from "./localScanningCache";
 
 export {
   fetchAndCacheScanningData,
@@ -25,6 +28,11 @@ export {
 
 export const LOGIN_API_URL = "https://market99.tech/tmp/ynex/wms_api/login.php";
 export const WMS_API_URL = "https://market99.tech/tmp/ynex/wms_api/wms_api.php";
+export const CT_WMS_API_URL = "https://market99.tech/tmp/ynex/wms_api/CT_api.php";
+
+function getWmsApiUrl(apiScope: ScanningApiScope = "wms"): string {
+  return apiScope === "ct" ? CT_WMS_API_URL : WMS_API_URL;
+}
 export const PUTAWAY_USER_API_URL =
   "https://market99.tech/tmp/ynex/wms_api/putaway_user";
 export const PUTAWAY_USER_PHP_URL =
@@ -64,21 +72,23 @@ async function parseApiResponse(
   response: Response,
   apiName: string,
 ): Promise<any> {
+  const apiUrl = response.url || "(unknown URL)";
   const rawText = await response.text();
   console.log(`========== API [${apiName}] ==========`);
+  console.log("API URL:", apiUrl);
   console.log("HTTP STATUS:", response.status);
 
   if (!rawText.trim()) {
     throw new Error(
-      `${apiName}: Server returned empty response (HTTP ${response.status})`,
+      `${apiName} (${apiUrl}): Server returned empty response (HTTP ${response.status})`,
     );
   }
 
   try {
     return JSON.parse(rawText);
   } catch (err) {
-    console.error(`${apiName} JSON parse error:`, rawText);
-    throw new Error(`${apiName}: Server returned invalid JSON format`);
+    console.error(`${apiName} [${apiUrl}] JSON parse error (HTTP ${response.status}):`, rawText);
+    throw new Error(`${apiName} (${apiUrl}): Server returned invalid JSON format (HTTP ${response.status})`);
   }
 }
 
@@ -119,6 +129,8 @@ export function normalizeRegistration(item: any): Registration {
     id: Number(item?.id || 0),
     document_id: Number(item?.document_id || item?.documentId || 0),
     document_number: String(item?.document_number || item?.document_no || ""),
+    organization_name: String(item?.organization_name || item?.organizationName || ""),
+    branch_name: String(item?.branch_name || item?.branchName || ""),
     department: String(item?.department || ""),
     registered_at: String(item?.registered_at || item?.created_at || ""),
     status: String(item?.status || "Registered"),
@@ -150,8 +162,10 @@ export async function loginUser(
 /**
  * Fetch all available documents
  */
-export async function getDocuments(): Promise<DocumentType[]> {
-  const response = await fetch(`${WMS_API_URL}?action=get_documents`, {
+export async function getDocuments(
+  apiScope: ScanningApiScope = "wms",
+): Promise<DocumentType[]> {
+  const response = await fetch(`${getWmsApiUrl(apiScope)}?action=get_documents`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -171,9 +185,10 @@ export async function getDocuments(): Promise<DocumentType[]> {
  */
 export async function getUserRegistrations(
   userId: number | string,
+  apiScope: ScanningApiScope = "wms",
 ): Promise<Registration[]> {
   const response = await fetch(
-    `${WMS_API_URL}?action=get_user_registrations&user_id=${encodeURIComponent(String(userId))}`,
+    `${getWmsApiUrl(apiScope)}?action=get_user_registrations&user_id=${encodeURIComponent(String(userId))}`,
     {
       method: "GET",
       headers: {
@@ -183,7 +198,10 @@ export async function getUserRegistrations(
     },
   );
 
-  const res = await parseApiResponse(response, "GET USER REGISTRATIONS");
+  const res = await parseApiResponse(response, `GET USER REGISTRATIONS (${apiScope})`);
+  console.log("==============================================");
+  console.log(`GET USER REGISTRATIONS (${apiScope}) FULL RESPONSE:`, JSON.stringify(res, null, 2));
+  console.log("==============================================");
   if (res?.status === true && Array.isArray(res?.data)) {
     return res.data.map(normalizeRegistration);
   }
@@ -193,15 +211,18 @@ export async function getUserRegistrations(
 /**
  * Register document with selected departments for user
  */
-export async function registerDocument(params: {
-  documentId?: number;
-  documentNumber?: string;
-  docNo?: string;
-  organizationName?: string;
-  departments: string[];
-  userId: number;
-  userName?: string;
-}): Promise<ApiResponse> {
+export async function registerDocument(
+  params: {
+    documentId?: number;
+    documentNumber?: string;
+    docNo?: string;
+    organizationName?: string;
+    departments: string[];
+    userId: number;
+    userName?: string;
+  },
+  apiScope: ScanningApiScope = "wms",
+): Promise<ApiResponse> {
   const docNumber = params.documentNumber || params.docNo || "";
   const docId = Number(params.documentId || 0);
   const uId = Number(params.userId || 1);
@@ -217,7 +238,7 @@ export async function registerDocument(params: {
   console.log("REGISTER API REQUEST:", JSON.stringify(requestBody, null, 2));
   console.log("==============================================");
 
-  const response = await fetch(`${WMS_API_URL}?action=register`, {
+  const response = await fetch(`${getWmsApiUrl(apiScope)}?action=register`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -226,14 +247,25 @@ export async function registerDocument(params: {
     body: JSON.stringify(requestBody),
   });
 
-  const res = await parseApiResponse(response, "REGISTER");
+  const rawText = await response.text();
   console.log("==============================================");
-  console.log("REGISTER API RESPONSE:", JSON.stringify(res, null, 2));
+  console.log("REGISTER DOCUMENT API HTTP STATUS:", response.status);
+  console.log("REGISTER DOCUMENT API RAW RESPONSE:", rawText);
+
+  let res: any;
+  try {
+    res = JSON.parse(rawText);
+  } catch (parseErr) {
+    console.error("REGISTER DOCUMENT JSON PARSE ERROR:", parseErr);
+    res = { status: false, message: rawText };
+  }
+
+  console.log("REGISTER DOCUMENT API FULL RESPONSE:", JSON.stringify(res, null, 2));
   console.log("==============================================");
 
   if (res?.status === true && docNumber) {
     // Background fetch & cache picklist items for this document
-    fetchAndCacheScanningData(docNumber).catch((err) => {
+    fetchAndCacheScanningData(docNumber, apiScope).catch((err) => {
       console.log("Background caching error:", err);
     });
   }
@@ -317,8 +349,9 @@ export async function getScanSummary(
 export async function findItemRemote(
   docNo: string,
   itemCode: string,
+  apiScope: ScanningApiScope = "wms",
 ): Promise<ApiResponse> {
-  const url = `${WMS_API_URL}?action=find_item&doc_no=${encodeURIComponent(
+  const url = `${getWmsApiUrl(apiScope)}?action=find_item&doc_no=${encodeURIComponent(
     docNo,
   )}&itemcode=${encodeURIComponent(itemCode.trim())}`;
 
@@ -339,24 +372,33 @@ export async function findItemRemote(
 export async function findItem(
   docNo: string,
   itemCode: string,
+  apiScope: ScanningApiScope = "wms",
 ): Promise<ApiResponse> {
-  return findItemLocalOrRemote(docNo, itemCode, findItemRemote);
+  return findItemLocalOrRemote(
+    docNo,
+    itemCode,
+    (d, i) => findItemRemote(d, i, apiScope),
+    apiScope,
+  );
 }
 
 /**
  * Save scanned item (with support for duplicate detection & force insert)
  */
-export async function saveScan(params: {
-  userId: number;
-  docNo: string;
-  organizationName: string;
-  itemCode: string;
-  requestedQty: number;
-  packedQty: number;
-  department: string;
-  boxNo: string;
-  forceInsert?: boolean;
-}): Promise<ApiResponse> {
+export async function saveScan(
+  params: {
+    userId: number;
+    docNo: string;
+    organizationName: string;
+    itemCode: string;
+    requestedQty: number;
+    packedQty: number;
+    department: string;
+    boxNo: string;
+    forceInsert?: boolean;
+  },
+  apiScope: ScanningApiScope = "wms",
+): Promise<ApiResponse> {
   const body = {
     userid: params.userId,
     doc_no: params.docNo,
@@ -369,7 +411,7 @@ export async function saveScan(params: {
     ...(params.forceInsert ? { force_insert: true } : {}),
   };
 
-  const response = await fetch(`${WMS_API_URL}?action=save_scan`, {
+  const response = await fetch(`${getWmsApiUrl(apiScope)}?action=save_scan`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -387,8 +429,9 @@ export async function saveScan(params: {
 export async function cancelScan(
   id: number,
   remarks: string,
+  apiScope: ScanningApiScope = "wms",
 ): Promise<ApiResponse> {
-  const response = await fetch(`${WMS_API_URL}?action=cancel_scan`, {
+  const response = await fetch(`${getWmsApiUrl(apiScope)}?action=cancel_scan`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -431,6 +474,7 @@ export async function updatePackedQty(
 export async function submitScan(
   docNo: string,
   departments: string[],
+  apiScope: ScanningApiScope = "wms",
 ): Promise<ApiResponse> {
   const body = {
     doc_no: docNo,
@@ -441,7 +485,7 @@ export async function submitScan(
   console.log("SUBMIT SCAN API REQUEST:", JSON.stringify(body, null, 2));
   console.log("==============================================");
 
-  const response = await fetch(`${WMS_API_URL}?action=submit_scan`, {
+  const response = await fetch(`${getWmsApiUrl(apiScope)}?action=submit_scan`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -646,6 +690,7 @@ export async function submitGrn(params: {
  *   "userid": "6000"
  * }
  */
+
 export async function saveGrn(params: {
   grn: string;
   department: string[];
@@ -659,8 +704,8 @@ export async function saveGrn(params: {
   const deptArray = Array.isArray(params.department)
     ? params.department.map((d) => String(d).trim()).filter(Boolean)
     : typeof params.department === "string"
-    ? [String(params.department).trim()]
-    : [];
+      ? [String(params.department).trim()]
+      : [];
   const cleanVouchDate = String(params.vouchdate || "").trim();
   const cleanBinCode = String(params.bin_code || "").trim();
   const cleanItemCode = String(params.item_code || "").trim();

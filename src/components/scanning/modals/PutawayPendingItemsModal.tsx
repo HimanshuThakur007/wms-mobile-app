@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   Modal,
-  ScrollView,
+  FlatList,
   TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -41,17 +41,90 @@ export const PutawayPendingItemsModal: React.FC<PutawayPendingItemsModalProps> =
   const { t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
 
-  const filteredItems = pendingItems.filter((item) => {
-    if (!searchQuery.trim()) return true;
+  const filteredItems = useMemo(() => {
+    if (!visible) return [];
     const q = searchQuery.toLowerCase().trim();
-    return (
-      item.itemcode.toLowerCase().includes(q) ||
-      item.itemname.toLowerCase().includes(q) ||
-      item.department.toLowerCase().includes(q)
+    if (!q) return pendingItems;
+    return pendingItems.filter(
+      (item) =>
+        item.itemcode.toLowerCase().includes(q) ||
+        item.itemname.toLowerCase().includes(q) ||
+        item.department.toLowerCase().includes(q)
     );
-  });
+  }, [visible, searchQuery, pendingItems]);
 
-  const totalPendingUnits = pendingItems.reduce((sum, item) => sum + item.pendingQty, 0);
+  const totalPendingUnits = useMemo(
+    () => (visible ? pendingItems.reduce((sum, item) => sum + item.pendingQty, 0) : 0),
+    [visible, pendingItems]
+  );
+
+  const renderPendingItem = useCallback(
+    ({ item, index: idx }: { item: PutawayPendingItem; index: number }) => (
+      <View
+        style={[
+          styles.itemCard,
+          {
+            backgroundColor: idx % 2 === 1 ? colors.surface2 : colors.surface,
+            borderColor: colors.border,
+          },
+        ]}
+      >
+        <View style={styles.itemMainRow}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={[styles.skuText, { color: colors.textPrimary }]}>
+                {item.itemcode}
+              </Text>
+              {item.department ? (
+                <View
+                  style={[
+                    styles.deptChip,
+                    { backgroundColor: `${colors.violet}14`, borderColor: `${colors.violet}30` },
+                  ]}
+                >
+                  <Text style={[styles.deptChipText, { color: colors.violet }]} numberOfLines={1}>
+                    {item.department}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Text style={[styles.descText, { color: colors.textMuted }]} numberOfLines={2}>
+              {item.itemname}
+            </Text>
+          </View>
+
+          <View style={styles.qtyBadgeWrap}>
+            <View style={styles.qtyCol}>
+              <Text style={[styles.qtyLabel, { color: colors.textMuted }]}>ORD</Text>
+              <Text style={[styles.qtyVal, { color: colors.textSecondary }]}>
+                {item.orderedQty}
+              </Text>
+            </View>
+            <View style={styles.qtyCol}>
+              <Text style={[styles.qtyLabel, { color: colors.textMuted }]}>PUT</Text>
+              <Text style={[styles.qtyVal, { color: colors.emerald }]}>
+                {item.binnedQty}
+              </Text>
+            </View>
+            <View style={[styles.qtyCol, styles.pendingQtyCol, { backgroundColor: colors.amberMuted, borderColor: `${colors.amber}40` }]}>
+              <Text style={[styles.qtyLabel, { color: colors.amber }]}>PENDING</Text>
+              <Text style={[styles.qtyVal, { color: colors.amber, fontWeight: '800' }]}>
+                {item.pendingQty}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </View>
+    ),
+    [colors]
+  );
+
+  const keyExtractor = useCallback(
+    (item: PutawayPendingItem, idx: number) => `pending-item-${item.itemcode}-${idx}`,
+    []
+  );
+
+  if (!visible) return null;
 
   return (
     <Modal
@@ -155,71 +228,19 @@ export const PutawayPendingItemsModal: React.FC<PutawayPendingItemsModalProps> =
               </Text>
             </View>
           ) : (
-            <ScrollView
+            <FlatList
+              data={filteredItems}
+              renderItem={renderPendingItem}
+              keyExtractor={keyExtractor}
               style={styles.listScroll}
               contentContainerStyle={styles.listContent}
+              keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={true}
-            >
-              {filteredItems.map((item, idx) => (
-                <View
-                  key={`pending-item-${item.itemcode}-${idx}`}
-                  style={[
-                    styles.itemCard,
-                    {
-                      backgroundColor: idx % 2 === 1 ? colors.surface2 : colors.surface,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <View style={styles.itemMainRow}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={[styles.skuText, { color: colors.textPrimary }]}>
-                          {item.itemcode}
-                        </Text>
-                        {item.department ? (
-                          <View
-                            style={[
-                              styles.deptChip,
-                              { backgroundColor: `${colors.violet}14`, borderColor: `${colors.violet}30` },
-                            ]}
-                          >
-                            <Text style={[styles.deptChipText, { color: colors.violet }]} numberOfLines={1}>
-                              {item.department}
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
-                      <Text style={[styles.descText, { color: colors.textMuted }]} numberOfLines={2}>
-                        {item.itemname}
-                      </Text>
-                    </View>
-
-                    {/* Quantity Badges */}
-                    <View style={styles.qtyBadgeWrap}>
-                      <View style={styles.qtyCol}>
-                        <Text style={[styles.qtyLabel, { color: colors.textMuted }]}>ORD</Text>
-                        <Text style={[styles.qtyVal, { color: colors.textSecondary }]}>
-                          {item.orderedQty}
-                        </Text>
-                      </View>
-                      <View style={styles.qtyCol}>
-                        <Text style={[styles.qtyLabel, { color: colors.textMuted }]}>PUT</Text>
-                        <Text style={[styles.qtyVal, { color: colors.emerald }]}>
-                          {item.binnedQty}
-                        </Text>
-                      </View>
-                      <View style={[styles.qtyCol, styles.pendingQtyCol, { backgroundColor: colors.amberMuted, borderColor: `${colors.amber}40` }]}>
-                        <Text style={[styles.qtyLabel, { color: colors.amber }]}>PENDING</Text>
-                        <Text style={[styles.qtyVal, { color: colors.amber, fontWeight: '800' }]}>
-                          {item.pendingQty}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-                </View>
-              ))}
-            </ScrollView>
+              initialNumToRender={15}
+              maxToRenderPerBatch={15}
+              windowSize={5}
+              removeClippedSubviews={true}
+            />
           )}
 
           {/* Footer */}
@@ -270,12 +291,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   modalTitle: {
-    fontSize: 14.5,
+    fontSize: 15.5,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   modalSubtitle: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     marginTop: 1,
   },
@@ -310,12 +331,12 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   summaryTitle: {
-    fontSize: 12.5,
+    fontSize: 14.5,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   summarySub: {
-    fontSize: 10.5,
+    fontSize: 11.5,
     marginTop: 1,
   },
   searchWrapper: {
@@ -331,7 +352,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 11.5,
+    fontSize: 13.5,
     fontFamily: monoFont,
     padding: 0,
   },
@@ -348,12 +369,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   emptyTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   emptySub: {
-    fontSize: 11,
+    fontSize: 13,
   },
   listScroll: {
     maxHeight: 340,
@@ -375,7 +396,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   skuText: {
-    fontSize: 12.5,
+    fontSize: 14.5,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -386,12 +407,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   deptChipText: {
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: monoFont,
     fontWeight: '700',
   },
   descText: {
-    fontSize: 10.5,
+    fontSize: 11.5,
     lineHeight: 14,
   },
   qtyBadgeWrap: {
@@ -409,12 +430,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   qtyLabel: {
-    fontSize: 8.5,
+    fontSize: 9.5,
     fontFamily: monoFont,
     fontWeight: '700',
   },
   qtyVal: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -432,7 +453,7 @@ const styles = StyleSheet.create({
   },
   doneBtnText: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
   },

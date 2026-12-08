@@ -116,7 +116,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
                           style={{
                             color: item.balance_qty > 0 ? colors.emerald : colors.amber,
                             fontWeight: '800',
-                            fontSize: 14,
+                            fontSize: 15,
                           }}
                         >
                           {item.balance_qty}
@@ -132,7 +132,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
                             borderRadius: 4,
                           }}
                         >
-                          <Text style={{ color: colors.amber, fontSize: 10, fontWeight: '700' }}>
+                          <Text style={{ color: colors.amber, fontSize: 11, fontWeight: '700' }}>
                             {t('DO FULLY PACKED (+EXTRA)', 'DO FULLY PACKED (+EXTRA)')}
                           </Text>
                         </View>
@@ -145,7 +145,7 @@ export const DuplicateItemModal: React.FC<DuplicateItemModalProps> = ({
                             borderRadius: 4,
                           }}
                         >
-                          <Text style={{ color: colors.emerald, fontSize: 10, fontWeight: '700' }}>
+                          <Text style={{ color: colors.emerald, fontSize: 11, fontWeight: '700' }}>
                             {item.balance_qty} {t('REMAINING', 'REMAINING')}
                           </Text>
                         </View>
@@ -257,18 +257,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   modalTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.3,
   },
   modalSubtitle: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     marginTop: 1,
   },
   modalLabel: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '800',
     marginBottom: 6,
@@ -281,7 +281,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   dupItemCode: {
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
     marginBottom: 6,
@@ -293,7 +293,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   dupDetailText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
   },
   stepperWrap: {
@@ -332,7 +332,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   modalCancelBtnText: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -344,7 +344,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   modalConfirmBtnText: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '800',
   },

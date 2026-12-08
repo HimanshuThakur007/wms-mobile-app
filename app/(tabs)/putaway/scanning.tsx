@@ -1,11 +1,12 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
+  FlatList,
   TouchableOpacity,
   TextInput,
+  type TextInputInstance,
   ActivityIndicator,
   Alert,
   Platform,
@@ -19,6 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../../src/context/AuthContext';
 import { useTheme } from '../../../src/context/ThemeContext';
 import { useLanguage } from '../../../src/context/LanguageContext';
+import { speakQuantityInHindi } from '../../../src/utils/hindiSpeech';
 import { AppHeader } from '../../../src/components/common/AppHeader';
 import {
   findPutawayItemLocalOrRemote,
@@ -32,6 +34,7 @@ import {
 } from '../../../src/services/api';
 import { CancelItemModal } from '../../../src/components/scanning/modals/CancelItemModal';
 import { EditQtyModal } from '../../../src/components/scanning/modals/EditQtyModal';
+import { ApiLoadingOverlay } from '../../../src/components/common/ApiLoadingOverlay';
 import { DuplicateItemModal } from '../../../src/components/scanning/modals/DuplicateItemModal';
 import {
   PutawayPendingItemsModal,
@@ -39,6 +42,7 @@ import {
 } from '../../../src/components/scanning/modals/PutawayPendingItemsModal';
 import { HardwareScanInputCard } from '../../../src/components/scanning/HardwareScanInputCard';
 import { borderRadius, spacing, monoFont } from '../../../src/constants/theme';
+import { calculateCumulativePackedMap } from '../../../src/utils/scanHelpers';
 
 interface PutawayScannedItem {
   id: number;
@@ -52,6 +56,155 @@ interface PutawayScannedItem {
   itemstatus: 'scanned' | 'revised' | 'cancelled';
   scanned_at: string;
 }
+
+interface PutawayManifestRowProps {
+  item: PutawayScannedItem;
+  index: number;
+  diff: number;
+  diffText: string;
+  badge: { label: string; color: string; bg: string; border: string };
+  colors: any;
+  onOpenCancelModal: (id: number) => void;
+  onOpenEditQtyModal: (item: PutawayScannedItem) => void;
+}
+
+const PutawayManifestRow = React.memo<PutawayManifestRowProps>(({
+  item,
+  index,
+  diff,
+  diffText,
+  badge,
+  colors,
+  onOpenCancelModal,
+  onOpenEditQtyModal,
+}) => {
+  const isCancelled = item.itemstatus === 'cancelled';
+
+  return (
+    <View
+      style={[
+        styles.tableRow,
+        {
+          borderBottomColor: colors.border,
+          backgroundColor: index % 2 === 1 ? colors.surface2 : colors.surface,
+        },
+        isCancelled && styles.tableRowCancelled,
+      ]}
+    >
+      {/* Trash/Delete Action */}
+      <View style={{ width: 24, alignItems: 'center' }}>
+        <TouchableOpacity
+          disabled={isCancelled}
+          onPress={() => !isCancelled && onOpenCancelModal(item.id)}
+          style={[
+            styles.rowTrashBtn,
+            { backgroundColor: colors.redMuted },
+            isCancelled && styles.rowTrashBtnDisabled,
+          ]}
+        >
+          <Ionicons
+            name="trash-outline"
+            size={11}
+            color={isCancelled ? colors.textMuted : colors.red}
+          />
+        </TouchableOpacity>
+      </View>
+
+      {/* Target Bin Tag */}
+      <View style={{ width: 48 }}>
+        <View style={[styles.boxTag, { backgroundColor: colors.violetMuted }]}>
+          <Text style={[styles.boxTagText, { color: colors.violet }]} numberOfLines={1}>
+            {item.bin_location}
+          </Text>
+        </View>
+      </View>
+
+      {/* Item SKU / Code */}
+      <View style={{ flex: 1, paddingRight: 4, justifyContent: 'center' }}>
+        <Text
+          style={[
+            styles.rowItemCode,
+            { color: colors.textPrimary },
+            isCancelled && [styles.rowTextCancelled, { color: colors.textMuted }],
+          ]}
+          numberOfLines={1}
+        >
+          {item.itemcode}
+        </Text>
+      </View>
+
+      {/* Ordered Quantity (ORD) */}
+      <View style={{ width: 34, alignItems: 'center' }}>
+        <Text
+          style={[
+            styles.rowNum,
+            { color: colors.textSecondary },
+            isCancelled && [styles.rowTextCancelled, { color: colors.textMuted }],
+          ]}
+        >
+          {item.requested_quantity}
+        </Text>
+      </View>
+
+      {/* Packed / Binned Quantity (PUT) */}
+      <View style={{ width: 44, alignItems: 'center' }}>
+        <TouchableOpacity
+          disabled={isCancelled}
+          onPress={() => !isCancelled && onOpenEditQtyModal(item)}
+          style={[
+            styles.packedQtyPill,
+            { backgroundColor: colors.violetMuted },
+            isCancelled && styles.packedQtyPillDisabled,
+          ]}
+        >
+          <Text style={[styles.packedQtyText, { color: colors.violet }]}>
+            {item.packedqty}
+          </Text>
+          {!isCancelled && <Ionicons name="pencil" size={8} color={colors.violet} />}
+        </TouchableOpacity>
+      </View>
+
+      {/* Difference Quantity (DIF) */}
+      <View style={{ width: 28, alignItems: 'center' }}>
+        <Text
+          style={[
+            styles.rowDiffText,
+            {
+              color: isCancelled
+                ? colors.textMuted
+                : diff === 0
+                ? colors.emerald
+                : diff < 0
+                ? colors.amber
+                : colors.red,
+              fontWeight: diff === 0 ? '700' : '800',
+            },
+            isCancelled && [styles.rowTextCancelled, { color: colors.textMuted }],
+          ]}
+        >
+          {diffText}
+        </Text>
+      </View>
+
+      {/* Status Badge (STAT) */}
+      <View style={{ width: 50, alignItems: 'center' }}>
+        <View
+          style={[
+            styles.statusBadge,
+            {
+              backgroundColor: badge.bg,
+              borderColor: `${badge.border}40`,
+            },
+          ]}
+        >
+          <Text style={[styles.statusBadgeText, { color: badge.color }]}>
+            {badge.label}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+});
 
 export default function PutawayScanningScreen() {
   const insets = useSafeAreaInsets();
@@ -85,7 +238,7 @@ export default function PutawayScanningScreen() {
   const [activeGrn, setActiveGrn] = useState(grnNumberParam);
   const [binLocation, setBinLocation] = useState(binLocationParam);
   const [binDepartment, setBinDepartment] = useState(binDepartmentParam);
-  const [showAllDepts, setShowAllDepts] = useState(false);
+  const [showAllCartItems, setShowAllCartItems] = useState(false);
   const [itemCode, setItemCode] = useState('');
   const [inputFocused, setInputFocused] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -93,7 +246,7 @@ export default function PutawayScanningScreen() {
   const [allScannedItems, setAllScannedItems] = useState<PutawayScannedItem[]>([]);
   const [cachedGrnItems, setCachedGrnItems] = useState<PutawayGrnItem[]>([]);
 
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const scanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCodeRef = useRef<string>('');
   const lastTimeRef = useRef<number>(0);
@@ -155,9 +308,13 @@ export default function PutawayScanningScreen() {
   // Auto-save in-progress scanned items to local storage whenever cart changes
   useEffect(() => {
     if (isRestoringSessionRef.current) return;
-    if (activeGrn) {
+    if (!activeGrn) return;
+
+    const timer = setTimeout(() => {
       saveInProgressScannedItems(activeGrn, allScannedItems);
-    }
+    }, 150);
+
+    return () => clearTimeout(timer);
   }, [allScannedItems, activeGrn]);
 
   useEffect(() => {
@@ -295,7 +452,7 @@ export default function PutawayScanningScreen() {
       clearAndRefocus();
     } finally {
       processingRef.current = false;
-      barcodeBufferRef.current = '';
+      clearAndRefocus();
       setScanning(false);
     }
   };
@@ -384,6 +541,7 @@ export default function PutawayScanningScreen() {
     };
 
     setAllScannedItems((prev) => [newItem, ...prev]);
+    speakQuantityInHindi(initialPackedQty);
     clearAndRefocus();
   };
 
@@ -450,6 +608,7 @@ export default function PutawayScanningScreen() {
     };
 
     setAllScannedItems((prev) => [newItem, ...prev]);
+    speakQuantityInHindi(qty);
     closeDuplicateModal();
   };
 
@@ -493,6 +652,7 @@ export default function PutawayScanningScreen() {
         it.id === editQtyItem.id ? { ...it, packedqty: qty, itemstatus: 'revised' } : it
       )
     );
+    speakQuantityInHindi(qty);
     setEditQtyVisible(false);
     setEditQtyItem(null);
     setEditQtyValue('');
@@ -515,6 +675,11 @@ export default function PutawayScanningScreen() {
     });
     return map;
   }, [allScannedItems]);
+
+  const cumulativePackedMap = useMemo(
+    () => calculateCumulativePackedMap(allScannedItems as any),
+    [allScannedItems]
+  );
 
   const activeItems = allScannedItems.filter((it) => it.itemstatus !== 'cancelled');
   const totalUnits = activeItems.reduce((sum, it) => sum + it.packedqty, 0);
@@ -679,7 +844,7 @@ export default function PutawayScanningScreen() {
     );
   };
 
-  const getStatusBadge = (status: string) => {
+  const getStatusBadge = useCallback((status: string) => {
     if (status === 'revised') {
       return { label: t('REVISED'), color: colors.violet, bg: colors.violetMuted, border: colors.violet };
     }
@@ -687,46 +852,108 @@ export default function PutawayScanningScreen() {
       return { label: t('CANCELLED'), color: colors.red, bg: colors.redMuted, border: colors.red };
     }
     return { label: t('SCANNED'), color: colors.emerald, bg: `${colors.emerald}20`, border: colors.emerald };
-  };
+  }, [colors, t]);
+
+  const handleOpenCancelRowModal = useCallback((id: number) => {
+    setCancelItemId(id);
+    setCancelRemarks('');
+    setCancelModalVisible(true);
+  }, []);
+
+  const handleOpenEditQtyRowModal = useCallback((item: PutawayScannedItem) => {
+    setEditQtyItem(item);
+    setEditQtyValue(String(item.packedqty));
+    setEditQtyVisible(true);
+  }, []);
+
+  const visibleCartItems = useMemo(
+    () => (allScannedItems.length === 0 ? [] : showAllCartItems ? allScannedItems : allScannedItems.slice(0, 5)),
+    [allScannedItems, showAllCartItems]
+  );
+
+  const keyExtractor = useCallback(
+    (item: PutawayScannedItem, idx: number) => (item.id ? `${item.id}-${idx}` : `putaway-${idx}`),
+    []
+  );
+
+  const renderPutawayRow = useCallback(
+    ({ item, index }: { item: PutawayScannedItem; index: number }) => {
+      const isCancelled = item.itemstatus === 'cancelled';
+      const skuKey = item.itemcode.toLowerCase();
+      const skuStats = skuStatsMap.get(skuKey);
+      const itemCumulativePacked = cumulativePackedMap.get(item) ?? item.packedqty;
+      const diff = isCancelled ? 0 : itemCumulativePacked - item.requested_quantity;
+      const diffText = isCancelled ? '—' : diff > 0 ? `+${diff}` : `${diff}`;
+      const isRevised = !isCancelled && (item.itemstatus === 'revised' || (skuStats && skuStats.rowCount > 1));
+      const currentStatus = isCancelled ? 'cancelled' : isRevised ? 'revised' : 'scanned';
+      const badge = getStatusBadge(currentStatus);
+
+      return (
+        <PutawayManifestRow
+          item={item}
+          index={index}
+          diff={diff}
+          diffText={diffText}
+          badge={badge}
+          colors={colors}
+          onOpenCancelModal={handleOpenCancelRowModal}
+          onOpenEditQtyModal={handleOpenEditQtyRowModal}
+        />
+      );
+    },
+    [
+      skuStatsMap,
+      cumulativePackedMap,
+      getStatusBadge,
+      colors,
+      handleOpenCancelRowModal,
+      handleOpenEditQtyRowModal,
+    ]
+  );
+
+  const progressPct =
+    pendingSummary.totalAssignedUnits > 0
+      ? Math.min(100, Math.round((totalUnits / pendingSummary.totalAssignedUnits) * 100))
+      : allScannedItems.length > 0
+      ? Math.min(100, Math.round((activeItems.length / allScannedItems.length) * 100))
+      : 0;
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-      {/* ── Top Header ─────────────────────────────────────────── */}
-      <AppHeader
-        showBack
-        onBack={() => router.back()}
-        moduleTag={t('INBOUND PUTAWAY SCANNING')}
-        moduleTagColor={colors.violet}
-        title={t('Putaway Scanning')}
-        subtitle={`GRN ${activeGrn} · Bin ${binLocation}${departments.length > 0 ? ` · ${departments[0]}` : ''}`}
-        accentColor={colors.violet}
-        showLogo
-        showActions
-        showLogout
-      />
-
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {/* ── Compact Heads-Up Context Bar ─────────────────────── */}
-        <View style={[styles.contextCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={styles.contextLeft}>
-            {/* Bin location tag */}
+        {/* ── Top Header (Same structure as Packing Scanning Header) ── */}
+        <AppHeader
+          showBack
+          onBack={() => router.back()}
+          moduleTag={t('INBOUND PUTAWAY — SCANNING')}
+          moduleTagColor={colors.violet}
+          accentColor={colors.violet}
+          docNumber={activeGrn || t('No GRN')}
+          departments={departments}
+          countNumber={activeItems.length}
+          countLabel={t('scanned')}
+          packedQty={totalUnits}
+          requestedQty={pendingSummary.totalAssignedUnits}
+          totalItems={allScannedItems.length}
+          progressPct={progressPct}
+          showLogo
+          showActions
+          showLogout
+        />
+
+        {/* ── Compact Bin Strip ─────────────────────────────────── */}
+        <View style={[styles.binStrip, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+          <View style={styles.binStripLeft}>
             <View style={[styles.binTag, { backgroundColor: colors.violetMuted, borderColor: `${colors.violet}40` }]}>
               <Ionicons name="location" size={12} color={colors.violet} />
-              <Text style={[styles.binTagText, { color: colors.violet }]}>{binLocation}</Text>
+              <Text style={[styles.binTagText, { color: colors.violet }]}>
+                {t('BIN')}: {binLocation}
+              </Text>
             </View>
 
-            {/* GRN number tag */}
-            <View style={[styles.grnSingleTag, { backgroundColor: colors.surface2, borderColor: colors.border }]}>
-              <Ionicons name="document-text" size={11} color={colors.textSecondary} />
-              <Text style={[styles.grnSingleTagText, { color: colors.textSecondary }]}>{activeGrn}</Text>
-            </View>
-
-            {/* Bill No tag if present */}
             {billNoParam ? (
               <View style={[styles.grnSingleTag, { backgroundColor: colors.surface2, borderColor: colors.border }]}>
                 <Ionicons name="receipt-outline" size={11} color={colors.textSecondary} />
@@ -735,62 +962,6 @@ export default function PutawayScanningScreen() {
                 </Text>
               </View>
             ) : null}
-
-            {/* Primary Department chip */}
-            {departments.length > 0 && (
-              <View
-                style={[styles.deptTag, { backgroundColor: `${colors.violet}14`, borderColor: `${colors.violet}30` }]}
-              >
-                <Ionicons name="pricetag-outline" size={9.5} color={colors.violet} />
-                <Text style={[styles.deptTagText, { color: colors.violet }]} numberOfLines={1}>
-                  {departments[0]}
-                </Text>
-              </View>
-            )}
-
-            {/* Expanded Departments (when toggled on) */}
-            {showAllDepts &&
-              departments.slice(1).map((dept, dIdx) => (
-                <View
-                  key={`hdr-dept-extra-${dIdx}`}
-                  style={[styles.deptTag, { backgroundColor: `${colors.violet}14`, borderColor: `${colors.violet}30` }]}
-                >
-                  <Ionicons name="pricetag-outline" size={9.5} color={colors.violet} />
-                  <Text style={[styles.deptTagText, { color: colors.violet }]} numberOfLines={1}>
-                    {dept}
-                  </Text>
-                </View>
-              ))}
-
-            {/* Show More / Show Less Toggle Button */}
-            {departments.length > 1 && (
-              <TouchableOpacity
-                style={[
-                  styles.moreDeptsBtn,
-                  {
-                    backgroundColor: showAllDepts ? `${colors.violet}20` : colors.surface2,
-                    borderColor: showAllDepts ? `${colors.violet}60` : colors.border,
-                  },
-                ]}
-                onPress={() => setShowAllDepts(!showAllDepts)}
-                activeOpacity={0.7}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              >
-                <Text
-                  style={[
-                    styles.moreDeptsBtnText,
-                    { color: showAllDepts ? colors.violet : colors.textSecondary },
-                  ]}
-                >
-                  {showAllDepts ? t('Show less') : `+${departments.length - 1} ${t('more')}`}
-                </Text>
-                <Ionicons
-                  name={showAllDepts ? 'chevron-up' : 'chevron-down'}
-                  size={10}
-                  color={showAllDepts ? colors.violet : colors.textSecondary}
-                />
-              </TouchableOpacity>
-            )}
           </View>
 
           <TouchableOpacity
@@ -803,303 +974,222 @@ export default function PutawayScanningScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* ── Hardware Laser Scanner Receiver Card ─────────────── */}
-        <HardwareScanInputCard
-          inputRef={inputRef}
-          itemCode={itemCode}
-          inputFocused={inputFocused}
-          scanning={scanning}
-          title={t('Hardware Scanner')}
-          subtitle={`Bin ${binLocation}${departments.length > 0 ? ` · ${departments[0]}` : ''} · ${inputFocused ? t('Ready for laser barcode scan') : t('Tap to focus scanner')}`}
-          placeholderFocused={`● ${t('Scanner Active — Ready to scan SKU...')}`}
-          placeholderBlurred={`${t('Tap to focus scanner')}...`}
-          accentColor={colors.violet}
-          onChangeText={handleTextChange}
-          onSubmitEditing={() => {
-            const code = barcodeBufferRef.current || itemCode;
-            if (code.trim()) {
-              handleProcessBarcode(code);
-            }
-          }}
-          onFocus={() => setInputFocused(true)}
-          onBlur={() => {
-            setInputFocused(false);
-            if (!duplicateVisible && !editQtyVisible && !cancelModalVisible) {
-              setTimeout(() => inputRef.current?.focus(), 60);
-            }
-          }}
-        />
+        <FlatList
+          style={styles.scrollView}
+          contentContainerStyle={styles.scrollContent}
+          data={visibleCartItems}
+          keyExtractor={keyExtractor}
+          renderItem={renderPutawayRow}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={12}
+          maxToRenderPerBatch={15}
+          updateCellsBatchingPeriod={50}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
+          ListHeaderComponent={
+            <>
+              {/* ── Hardware Laser Scanner Receiver Card ─────────────── */}
+              <HardwareScanInputCard
+                inputRef={inputRef}
+                itemCode={itemCode}
+                inputFocused={inputFocused}
+                scanning={scanning}
+                title={t('Hardware Scanner')}
+                subtitle={`Bin ${binLocation}${departments.length > 0 ? ` · ${departments[0]}` : ''} · ${inputFocused ? t('Ready for laser barcode scan') : t('Tap to focus scanner')}`}
+                placeholderFocused={`● ${t('Scanner Active — Ready to scan SKU...')}`}
+                placeholderBlurred={`${t('Tap to focus scanner')}...`}
+                accentColor={colors.violet}
+                onChangeText={handleTextChange}
+                onSubmitEditing={() => {
+                  const code = barcodeBufferRef.current || itemCode;
+                  if (code.trim()) {
+                    handleProcessBarcode(code);
+                  }
+                }}
+                onFocus={() => setInputFocused(true)}
+                onBlur={() => {
+                  setInputFocused(false);
+                  if (!duplicateVisible && !editQtyVisible && !cancelModalVisible) {
+                    setTimeout(() => inputRef.current?.focus(), 60);
+                  }
+                }}
+              />
 
-        {/* ── Scanned Items Table (Cart: Max 5 Items Shown) ─────── */}
-        <View style={[styles.tableCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={[styles.tableCardHeader, { borderBottomColor: colors.border, backgroundColor: isDark ? `${colors.violet}12` : '#F5F3FF' }]}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-              <View style={[styles.tableHeaderIconBox, { backgroundColor: colors.violetMuted }]}>
-                <Ionicons name="cart" size={15} color={colors.violet} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.tableCardTitle, { color: colors.textPrimary }]}>{t('Putaway Manifest')}</Text>
-                <Text style={[styles.tableCardSub, { color: colors.textMuted }]}>
-                  {allScannedItems.length > 5
-                    ? `BIN ${binLocation} · ${t('Showing latest 5 of')} ${allScannedItems.length} ${t('items')}`
-                    : `BIN ${binLocation} · ${activeItems.length} ${t('SKUs')} (${totalUnits} ${t('Units')})`}
-                </Text>
-              </View>
-            </View>
-            <View style={[styles.tableCountBadge, { backgroundColor: colors.violetMuted, borderColor: `${colors.violet}40` }]}>
-              <Text style={[styles.tableCountText, { color: colors.violet }]}>
-                {totalUnits} {t('Units Binned')}
-              </Text>
-            </View>
-          </View>
-
-          {allScannedItems.length === 0 ? (
-            <View style={styles.emptyTable}>
-              <View style={[styles.emptyIconBox, { backgroundColor: colors.surface2 }]}>
-                <Ionicons name="barcode-outline" size={28} color={colors.textMuted} />
-              </View>
-              <Text style={[styles.emptyTableTitle, { color: colors.textSecondary }]}>
-                {t('No items scanned to bin')}
-              </Text>
-              <Text style={[styles.emptyTableSub, { color: colors.textMuted }]}>
-                {t('Trigger hardware scanner to allocate SKUs into')} {binLocation}
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.tableBodyWrap}>
-              <View style={[styles.tableHeaderRow, { backgroundColor: colors.surface2, borderBottomColor: colors.border }]}>
-                <Text style={[styles.thCell, { color: colors.textMuted, width: 24, textAlign: 'center' }]}>#</Text>
-                <Text style={[styles.thCell, { color: colors.textMuted, width: 48 }]}>{t('BIN')}</Text>
-                <Text style={[styles.thCell, { color: colors.textMuted, flex: 1 }]}>{t('SKU')}</Text>
-                <Text style={[styles.thCell, { color: colors.textMuted, width: 34, textAlign: 'center' }]}>{t('ORD')}</Text>
-                <Text style={[styles.thCell, { color: colors.textMuted, width: 44, textAlign: 'center' }]}>{t('PUT')}</Text>
-                <Text style={[styles.thCell, { color: colors.textMuted, width: 28, textAlign: 'center' }]}>{t('DIF')}</Text>
-                <Text style={[styles.thCell, { color: colors.textMuted, width: 50, textAlign: 'center' }]}>{t('STAT')}</Text>
-              </View>
-
-              {allScannedItems.slice(0, 5).map((item, idx) => {
-                const isCancelled = item.itemstatus === 'cancelled';
-                const skuKey = item.itemcode.toLowerCase();
-                const skuStats = skuStatsMap.get(skuKey);
-                const totalSkuPacked = skuStats ? skuStats.totalPacked : item.packedqty;
-                const diff = isCancelled ? 0 : item.requested_quantity - totalSkuPacked;
-                const isRevised = !isCancelled && (item.itemstatus === 'revised' || (skuStats && skuStats.rowCount > 1));
-                const currentStatus = isCancelled ? 'cancelled' : isRevised ? 'revised' : 'scanned';
-                const badge = getStatusBadge(currentStatus);
-
-                return (
-                  <View
-                    key={item.id}
-                    style={[
-                      styles.tableRow,
-                      {
-                        borderBottomColor: colors.border,
-                        backgroundColor: idx % 2 === 1 ? colors.surface2 : colors.surface,
-                      },
-                      isCancelled && styles.tableRowCancelled,
-                    ]}
-                  >
-                    {/* Trash/Delete Action */}
-                    <View style={{ width: 24, alignItems: 'center' }}>
+              {/* ── Scanned Items Table Header (Same flush layout as Packing) ─────── */}
+              <View style={[styles.tableCard, { backgroundColor: colors.surface, borderBottomColor: colors.border, borderBottomWidth: allScannedItems.length === 0 ? 1 : 0 }]}>
+                <View style={[styles.tableCardHeader, { borderBottomColor: colors.border }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.tableCardTitle, { color: colors.textPrimary }]}>{t('Putaway Manifest')}</Text>
+                    <Text style={[styles.tableCardSub, { color: colors.textMuted }]}>
+                      {allScannedItems.length > 5 && !showAllCartItems
+                        ? `BIN ${binLocation} · ${t('Latest 5 of')} ${allScannedItems.length} ${t('items')}`
+                        : `BIN ${binLocation} · ${t('Showing all')} ${allScannedItems.length} ${t('items')}`}
+                    </Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    {allScannedItems.length > 5 && (
                       <TouchableOpacity
-                        disabled={isCancelled}
-                        onPress={() => {
-                          if (!isCancelled) {
-                            setCancelItemId(item.id);
-                            setCancelRemarks('');
-                            setCancelModalVisible(true);
-                          }
-                        }}
                         style={[
-                          styles.rowTrashBtn,
-                          { backgroundColor: colors.redMuted },
-                          isCancelled && styles.rowTrashBtnDisabled,
+                          styles.seeMoreBtn,
+                          {
+                            backgroundColor: colors.surface3,
+                            borderColor: colors.border,
+                          },
                         ]}
+                        onPress={() => setShowAllCartItems(!showAllCartItems)}
                       >
                         <Ionicons
-                          name="trash-outline"
-                          size={11}
-                          color={isCancelled ? colors.textMuted : colors.red}
+                          name={showAllCartItems ? 'chevron-up-outline' : 'chevron-down-outline'}
+                          size={14}
+                          color={colors.textPrimary}
                         />
+                        <Text style={[styles.seeMoreBtnText, { color: colors.textPrimary }]}>
+                          {showAllCartItems ? t('See Less') : t('See More')}
+                        </Text>
                       </TouchableOpacity>
-                    </View>
-
-                    {/* Target Bin Tag */}
-                    <View style={{ width: 48 }}>
-                      <View style={[styles.boxTag, { backgroundColor: colors.violetMuted }]}>
-                        <Text style={[styles.boxTagText, { color: colors.violet }]} numberOfLines={1}>
-                          {item.bin_location}
-                        </Text>
-                      </View>
-                    </View>
-
-                    {/* Item SKU / Code */}
-                    <View style={{ flex: 1, paddingRight: 4, justifyContent: 'center' }}>
-                      <Text
-                        style={[
-                          styles.rowItemCode,
-                          { color: colors.textPrimary },
-                          isCancelled && [styles.rowTextCancelled, { color: colors.textMuted }],
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {item.itemcode}
+                    )}
+                    <View style={[styles.tableCountBadge, { backgroundColor: colors.violetMuted, borderColor: `${colors.violet}40` }]}>
+                      <Text style={[styles.tableCountText, { color: colors.violet }]}>
+                        {totalUnits} {t('Units Binned')}
                       </Text>
-                    </View>
-
-                    {/* Ordered Quantity (ORD) */}
-                    <View style={{ width: 34, alignItems: 'center' }}>
-                      <Text
-                        style={[
-                          styles.rowNum,
-                          { color: colors.textSecondary },
-                          isCancelled && [styles.rowTextCancelled, { color: colors.textMuted }],
-                        ]}
-                      >
-                        {item.requested_quantity}
-                      </Text>
-                    </View>
-
-                    {/* Packed / Binned Quantity (PUT) */}
-                    <View style={{ width: 44, alignItems: 'center' }}>
-                      <TouchableOpacity
-                        disabled={isCancelled}
-                        onPress={() => {
-                          if (!isCancelled) {
-                            setEditQtyItem(item);
-                            setEditQtyValue(String(item.packedqty));
-                            setEditQtyVisible(true);
-                          }
-                        }}
-                        style={[
-                          styles.packedQtyPill,
-                          { backgroundColor: colors.violetMuted },
-                          isCancelled && styles.packedQtyPillDisabled,
-                        ]}
-                      >
-                        <Text style={[styles.packedQtyText, { color: colors.violet }]}>
-                          {item.packedqty}
-                        </Text>
-                        {!isCancelled && <Ionicons name="pencil" size={8} color={colors.violet} />}
-                      </TouchableOpacity>
-                    </View>
-
-                    {/* Difference Quantity (DIF) */}
-                    <View style={{ width: 28, alignItems: 'center' }}>
-                      <Text
-                        style={[
-                          styles.rowDiffText,
-                          {
-                            color: isCancelled
-                              ? colors.textMuted
-                              : diff === 0
-                              ? colors.emerald
-                              : diff < 0
-                              ? colors.red
-                              : colors.amber,
-                            fontWeight: diff === 0 ? '700' : '800',
-                          },
-                          isCancelled && [styles.rowTextCancelled, { color: colors.textMuted }],
-                        ]}
-                      >
-                        {isCancelled ? '—' : diff}
-                      </Text>
-                    </View>
-
-                    {/* Status Badge (STAT) */}
-                    <View style={{ width: 50, alignItems: 'center' }}>
-                      <View
-                        style={[
-                          styles.statusBadge,
-                          {
-                            backgroundColor: badge.bg,
-                            borderColor: `${badge.border}40`,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.statusBadgeText, { color: badge.color }]}>
-                          {badge.label}
-                        </Text>
-                      </View>
                     </View>
                   </View>
-                );
-              })}
+                </View>
 
-              {allScannedItems.length > 5 && (
-                <View style={[styles.limitedCartFooter, { borderTopColor: colors.border, backgroundColor: colors.surface2 }]}>
+                {allScannedItems.length === 0 ? (
+                  <View style={styles.emptyTable}>
+                    <View style={[styles.emptyIconBox, { backgroundColor: colors.surface2 }]}>
+                      <Ionicons name="barcode-outline" size={28} color={colors.textMuted} />
+                    </View>
+                    <Text style={[styles.emptyTableTitle, { color: colors.textSecondary }]}>
+                      {t('No items scanned to bin')}
+                    </Text>
+                    <Text style={[styles.emptyTableSub, { color: colors.textMuted }]}>
+                      {t('Trigger hardware scanner to allocate SKUs into')} {binLocation}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={[styles.tableHeaderRow, { backgroundColor: colors.surface2, borderBottomColor: colors.border }]}>
+                    <Text style={[styles.thCell, { color: colors.textMuted, width: 24, textAlign: 'center' }]}>#</Text>
+                    <Text style={[styles.thCell, { color: colors.textMuted, width: 48 }]}>{t('BIN')}</Text>
+                    <Text style={[styles.thCell, { color: colors.textMuted, flex: 1 }]}>{t('SKU')}</Text>
+                    <Text style={[styles.thCell, { color: colors.textMuted, width: 34, textAlign: 'center' }]}>{t('ORD')}</Text>
+                    <Text style={[styles.thCell, { color: colors.textMuted, width: 44, textAlign: 'center' }]}>{t('PUT')}</Text>
+                    <Text style={[styles.thCell, { color: colors.textMuted, width: 28, textAlign: 'center' }]}>{t('DIF')}</Text>
+                    <Text style={[styles.thCell, { color: colors.textMuted, width: 50, textAlign: 'center' }]}>{t('STAT')}</Text>
+                  </View>
+                )}
+              </View>
+            </>
+          }
+          ListFooterComponent={
+            <>
+              {allScannedItems.length > 5 && !showAllCartItems && (
+                <View style={[styles.limitedCartFooter, { borderTopColor: colors.border, borderBottomColor: colors.border, borderBottomWidth: 1, backgroundColor: colors.surface2 }]}>
                   <Ionicons name="layers-outline" size={13} color={colors.violet} />
                   <Text style={[styles.limitedCartFooterText, { color: colors.textMuted }]}>
                     {t('Showing latest 5 of')} {allScannedItems.length} {t('putaway items · All items are saved & counted')}
                   </Text>
                 </View>
               )}
-            </View>
-          )}
-        </View>
 
-        {/* ── Putaway Statistics Summary ───────────────────────── */}
-        <View style={[styles.statsCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={styles.statsHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Ionicons name="stats-chart" size={14} color={colors.violet} />
-              <Text style={[styles.statsTitle, { color: colors.textSecondary }]}>{t('PUTAWAY SUMMARY')}</Text>
-            </View>
-            {pendingSummary.totalAssignedUnits > 0 && (
-              <Text style={[styles.statsSubText, { color: colors.textMuted }]}>
-                {totalUnits}/{pendingSummary.totalAssignedUnits} {t('Units Binned')}
-              </Text>
-            )}
-          </View>
+              {/* ── Putaway Statistics Summary (Same flush layout as Packing) ─── */}
+              <View style={[styles.statsCard, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+                <View style={styles.statsHeader}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Ionicons name="stats-chart" size={13} color={colors.violet} />
+                    <Text style={[styles.statsTitle, { color: colors.textSecondary }]}>{t('PUTAWAY SUMMARY')}</Text>
+                  </View>
+                  {pendingSummary.totalAssignedUnits > 0 && (
+                    <Text style={[styles.statsSubText, { color: colors.textMuted }]}>
+                      {totalUnits}/{pendingSummary.totalAssignedUnits} {t('Units Binned')}
+                    </Text>
+                  )}
+                </View>
 
-          <View style={styles.statsRow}>
-            <View style={[styles.statBox, { backgroundColor: colors.surface2, borderColor: colors.border }]}>
-              <Text style={[styles.statBoxNum, { color: colors.violet }]}>{allScannedItems.length}</Text>
-              <Text style={[styles.statBoxLabel, { color: colors.textMuted }]}>{t('TOTAL LINES')}</Text>
-            </View>
-            <View style={[styles.statBox, { backgroundColor: colors.surface2, borderColor: colors.border }]}>
-              <Text style={[styles.statBoxNum, { color: colors.emerald }]}>{totalUnits}</Text>
-              <Text style={[styles.statBoxLabel, { color: colors.textMuted }]}>{t('UNITS BINNED')}</Text>
-            </View>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => setPendingModalVisible(true)}
-              style={[styles.statBox, { backgroundColor: colors.amberMuted, borderColor: `${colors.amber}50`, borderWidth: 1 }]}
-            >
-              <Text style={[styles.statBoxNum, { color: colors.amber }]}>{pendingSummary.pendingLines}</Text>
-              <Text style={[styles.statBoxLabel, { color: colors.amber }]}>{t('PENDING ITEMS')}</Text>
-            </TouchableOpacity>
-            <View style={[styles.statBox, { backgroundColor: colors.surface2, borderColor: colors.border }]}>
-              <Text style={[styles.statBoxNum, { color: colors.primary }]}>1</Text>
-              <Text style={[styles.statBoxLabel, { color: colors.textMuted }]}>{t('GRN LINKED')}</Text>
-            </View>
-          </View>
-        </View>
+                <View style={styles.statsRow}>
+                  <View style={[styles.statBox, { backgroundColor: colors.surface2, borderColor: colors.border }]}>
+                    <Text style={[styles.statBoxNum, { color: colors.violet }]}>{allScannedItems.length}</Text>
+                    <Text style={[styles.statBoxLabel, { color: colors.textMuted }]}>{t('TOTAL LINES')}</Text>
+                  </View>
+                  <View style={[styles.statBox, { backgroundColor: `${colors.emerald}20`, borderColor: `${colors.emerald}50` }]}>
+                    <Text style={[styles.statBoxNum, { color: colors.emerald }]}>{totalUnits}</Text>
+                    <Text style={[styles.statBoxLabel, { color: colors.emerald }]}>{t('UNITS BINNED')}</Text>
+                  </View>
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={() => setPendingModalVisible(true)}
+                    style={[styles.statBox, { backgroundColor: colors.amberMuted, borderColor: `${colors.amber}50`, borderWidth: 1 }]}
+                  >
+                    <Text style={[styles.statBoxNum, { color: colors.amber }]}>{pendingSummary.pendingLines}</Text>
+                    <Text style={[styles.statBoxLabel, { color: colors.amber }]}>{t('PENDING ITEMS')}</Text>
+                  </TouchableOpacity>
+                  <View style={[styles.statBox, { backgroundColor: colors.surface2, borderColor: colors.border }]}>
+                    <Text style={[styles.statBoxNum, { color: colors.primary }]}>1</Text>
+                    <Text style={[styles.statBoxLabel, { color: colors.textMuted }]}>{t('GRN LINKED')}</Text>
+                  </View>
+                </View>
+              </View>
 
-        {/* ── Submit Putaway Action ────────────────────────────── */}
-        <TouchableOpacity
-          style={[
-            styles.submitBtn,
-            {
-              backgroundColor: colors.violet,
-              opacity: activeItems.length > 0 && !submitting ? 1 : 0.6,
-            },
-          ]}
-          disabled={activeItems.length === 0 || submitting}
-          onPress={handleSubmitPutaway}
-        >
-          {submitting ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <>
-              <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-              <Text style={styles.submitBtnText} numberOfLines={1} ellipsizeMode="tail">
-                {t('Submit Putaway')} ({totalUnits} {t('Units')})
-              </Text>
+              {/* ── Submit Putaway Footer (Same style as Packing WmsSubmitFooter) ── */}
+              <View style={[styles.submitFooter, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+                <View style={styles.submitMetaRow}>
+                  <Text style={[styles.submitMetaText, { color: colors.textMuted }]}>
+                    {activeItems.length} {t('lines')} · {totalUnits} {t('Units')}
+                  </Text>
+                  <View style={styles.readyBadge}>
+                    <View
+                      style={[
+                        styles.readyDot,
+                        { backgroundColor: activeItems.length > 0 && !submitting ? colors.violet : colors.textMuted },
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        styles.readyText,
+                        { color: activeItems.length > 0 && !submitting ? colors.violet : colors.textMuted },
+                      ]}
+                    >
+                      {activeItems.length > 0 ? t('Ready to Submit') : t('Waiting for Scans')}
+                    </Text>
+                  </View>
+                </View>
+
+                <TouchableOpacity
+                  style={[
+                    styles.submitBtn,
+                    activeItems.length > 0 && !submitting
+                      ? { backgroundColor: colors.violet, opacity: 1 }
+                      : { backgroundColor: colors.surface3, opacity: 0.45 },
+                  ]}
+                  activeOpacity={0.85}
+                  disabled={activeItems.length === 0 || submitting}
+                  onPress={handleSubmitPutaway}
+                >
+                  {submitting ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Ionicons name="checkmark-circle" size={18} color={activeItems.length > 0 ? '#FFFFFF' : colors.textMuted} />
+                      <Text
+                        style={[
+                          styles.submitBtnText,
+                          { color: activeItems.length > 0 ? '#FFFFFF' : colors.textMuted },
+                        ]}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                      >
+                        {t('Submit Putaway')} ({totalUnits} {t('Units')})
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
             </>
-          )}
-        </TouchableOpacity>
-      </ScrollView>
+          }
+        />
+      </KeyboardAvoidingView>
 
       {/* PENDING ITEMS LIST MODAL */}
       <PutawayPendingItemsModal
@@ -1139,6 +1229,13 @@ export default function PutawayScanningScreen() {
         onClose={() => setCancelModalVisible(false)}
         onConfirm={handleCancelItem}
       />
+
+      {/* Global API Loading Overlay */}
+      <ApiLoadingOverlay
+        visible={submitting || scanning}
+        message={submitting ? t('Submitting Putaway GRN...', 'Submitting Putaway GRN...') : t('Validating Barcode...', 'Validating Barcode...')}
+        subtext={submitting ? t('Saving allocated items to WMS server...', 'Saving allocated items to WMS server...') : t('Communicating with WMS Server...', 'Communicating with WMS Server...')}
+      />
     </View>
   );
 }
@@ -1166,7 +1263,7 @@ const styles = StyleSheet.create({
     fontFamily: monoFont,
   },
   headerSubtitle: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     marginTop: 1,
   },
@@ -1174,25 +1271,21 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: spacing.md,
-    paddingBottom: 40,
-    gap: spacing.md,
+    paddingBottom: 16,
   },
-  contextCard: {
+  binStrip: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    gap: 6,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    gap: 8,
   },
-  contextLeft: {
+  binStripLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    flexWrap: 'wrap',
+    gap: 6,
     flex: 1,
   },
   binTag: {
@@ -1205,7 +1298,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   binTagText: {
-    fontSize: 11.5,
+    fontSize: 13.5,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -1219,7 +1312,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   deptTagText: {
-    fontSize: 9.5,
+    fontSize: 10.5,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -1233,7 +1326,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   grnSingleTagText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -1247,7 +1340,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   backBtnText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '600',
   },
@@ -1261,7 +1354,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   moreDeptsBtnText: {
-    fontSize: 9.5,
+    fontSize: 10.5,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -1274,7 +1367,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   grnLabel: {
-    fontSize: 9.5,
+    fontSize: 10.5,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.3,
@@ -1289,7 +1382,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   grnPillText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -1300,8 +1393,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   tableCard: {
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
+    borderBottomWidth: 1,
     overflow: 'hidden',
   },
   tableCardHeader: {
@@ -1309,8 +1401,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.md,
-    paddingVertical: 10,
+    paddingVertical: 6,
     borderBottomWidth: 1,
+  },
+  seeMoreBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: borderRadius.sm,
+    borderWidth: 1,
+  },
+  seeMoreBtnText: {
+    fontSize: 13,
+    fontFamily: monoFont,
+    fontWeight: '700',
   },
   tableHeaderIconBox: {
     width: 28,
@@ -1320,12 +1426,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tableCardTitle: {
-    fontSize: 13.5,
+    fontSize: 15.5,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   tableCardSub: {
-    fontSize: 10.5,
+    fontSize: 11.5,
     fontFamily: monoFont,
     marginTop: 1,
   },
@@ -1336,14 +1442,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   tableCountText: {
-    fontSize: 10.5,
+    fontSize: 11.5,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   emptyTable: {
-    paddingVertical: 36,
+    paddingVertical: 20,
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
   },
   emptyIconBox: {
     width: 52,
@@ -1353,12 +1459,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   emptyTableTitle: {
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '700',
   },
   emptyTableSub: {
-    fontSize: 11,
+    fontSize: 13,
   },
   tableBodyWrap: {
     width: '100%',
@@ -1366,12 +1472,12 @@ const styles = StyleSheet.create({
   tableHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
     borderBottomWidth: 1,
   },
   thCell: {
-    fontSize: 9.5,
+    fontSize: 10,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.3,
@@ -1379,8 +1485,8 @@ const styles = StyleSheet.create({
   tableRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 9,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
     borderBottomWidth: 1,
   },
   tableRowCancelled: {
@@ -1404,28 +1510,28 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   boxTagText: {
-    fontSize: 10.5,
+    fontSize: 11.5,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   rowItemCode: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.2,
   },
   rowDescText: {
-    fontSize: 10,
+    fontSize: 11,
     marginTop: 2,
     lineHeight: 13,
   },
   rowDeptText: {
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: monoFont,
     marginTop: 1,
   },
   rowNum: {
-    fontSize: 11.5,
+    fontSize: 13.5,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -1442,12 +1548,12 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   packedQtyText: {
-    fontSize: 11.5,
+    fontSize: 13.5,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   rowDiffText: {
-    fontSize: 11.5,
+    fontSize: 13.5,
     fontFamily: monoFont,
   },
   statusBadge: {
@@ -1457,12 +1563,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   statusBadgeText: {
-    fontSize: 8.5,
+    fontSize: 9.5,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   dupItemDesc: {
-    fontSize: 10.5,
+    fontSize: 11.5,
     marginTop: 2,
   },
   rowTextCancelled: {
@@ -1477,15 +1583,15 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
   },
   limitedCartFooterText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     flex: 1,
   },
   statsCard: {
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    gap: 10,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    gap: 8,
   },
   statsHeader: {
     flexDirection: 'row',
@@ -1494,12 +1600,12 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   statsTitle: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   statsSubText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '600',
   },
@@ -1520,23 +1626,55 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   statBoxLabel: {
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: monoFont,
     fontWeight: '700',
     marginTop: 2,
+  },
+  submitFooter: {
+    borderTopWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingTop: 8,
+    paddingBottom: 12,
+    gap: 8,
+  },
+  submitMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  submitMetaText: {
+    fontSize: 13.5,
+    fontFamily: monoFont,
+    fontWeight: '600',
+  },
+  readyBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  readyDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  readyText: {
+    fontSize: 13,
+    fontFamily: monoFont,
+    fontWeight: '700',
   },
   submitBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 14,
+    paddingVertical: 12,
     paddingHorizontal: 16,
-    borderRadius: borderRadius.lg,
+    borderRadius: borderRadius.md,
   },
   submitBtnText: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
     flexShrink: 1,

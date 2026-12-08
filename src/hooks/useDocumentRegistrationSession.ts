@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { Alert } from 'react-native';
 import { DocumentType, Registration } from '../types';
-import { getDocuments, getUserRegistrations, registerDocument } from '../services/api';
+import { getDocuments, getUserRegistrations, registerDocument, ScanningApiScope } from '../services/api';
 import { syncDocumentScanningData, fetchAndCacheScanningData } from '../services/localScanningCache';
 
 interface UseDocumentRegistrationSessionOptions {
@@ -9,6 +9,7 @@ interface UseDocumentRegistrationSessionOptions {
   userName: string;
   defaultTab?: 'register' | 'scan';
   fallbackDepts?: string[];
+  apiScope?: ScanningApiScope;
 }
 
 export function useDocumentRegistrationSession({
@@ -16,6 +17,7 @@ export function useDocumentRegistrationSession({
   userName,
   defaultTab = 'register',
   fallbackDepts = ['General Packing', 'Receiving', 'Shipping', 'Quality Control'],
+  apiScope = 'wms',
 }: UseDocumentRegistrationSessionOptions) {
   const [tab, setTab] = useState<'register' | 'scan'>(defaultTab);
 
@@ -68,8 +70,8 @@ export function useDocumentRegistrationSession({
     try {
       setLoading(true);
       const [docsData, regsData] = await Promise.all([
-        getDocuments(),
-        getUserRegistrations(userId),
+        getDocuments(apiScope),
+        getUserRegistrations(userId, apiScope),
       ]);
       setDocuments(docsData);
       setRegistrations(regsData);
@@ -78,7 +80,7 @@ export function useDocumentRegistrationSession({
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [userId, apiScope]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -130,15 +132,31 @@ export function useDocumentRegistrationSession({
 
     try {
       setRegistering(true);
-      const res = await registerDocument({
+      console.log('--- Register Document Clicked ---');
+      console.log('Payload:', {
         documentId: docId,
         documentNumber: docNo,
         departments: selectedDepts,
         userId,
-        userName,
-        docNo,
-        organizationName: orgName,
       });
+
+      const res = await registerDocument(
+        {
+          documentId: docId,
+          documentNumber: docNo,
+          departments: selectedDepts,
+          userId,
+          userName,
+          docNo,
+          organizationName: orgName,
+        },
+        apiScope,
+      );
+
+      console.log('====================================');
+      console.log('REGISTER DOCUMENT FULL RESPONSE FROM API:');
+      console.log(JSON.stringify(res, null, 2));
+      console.log('====================================');
 
       if (res?.status === true) {
         Alert.alert(
@@ -158,6 +176,7 @@ export function useDocumentRegistrationSession({
         Alert.alert('Registration Failed', res?.message || 'Could not register document.');
       }
     } catch (e: any) {
+      console.error('REGISTER DOCUMENT API EXCEPTION:', e);
       Alert.alert('Error', e?.message || 'Failed to register document');
     } finally {
       setRegistering(false);
@@ -182,7 +201,7 @@ export function useDocumentRegistrationSession({
           setSyncProgress(30);
           setSyncStatusText(`Downloading lines & barcode lookup tables...`);
 
-          const result = await syncDocumentScanningData(docNo);
+          const result = await syncDocumentScanningData(docNo, undefined, apiScope);
           setSyncProgress(85);
 
           if (result.success) {
@@ -192,7 +211,7 @@ export function useDocumentRegistrationSession({
             setSyncComplete(true);
           } else {
             setSyncStatusText(`Caching fallback data...`);
-            const fallback = await fetchAndCacheScanningData(docNo);
+            const fallback = await fetchAndCacheScanningData(docNo, apiScope);
             const count = fallback?.items?.length || 0;
             setSyncItemCount(count);
             setSyncProgress(100);

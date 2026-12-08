@@ -1,10 +1,20 @@
 import { SafeStorage } from "../utils/storage";
 import { ApiResponse } from "./api";
 
+export type ScanningApiScope = "wms" | "ct";
+
 export const SCANNING_DATA_API_URL =
   "https://market99.tech/tmp/ynex/wms_api/scanning_data";
 export const SCANNING_DATA_PHP_URL =
   "https://market99.tech/tmp/ynex/wms_api/scanning_data.php";
+export const CT_SCANNING_DATA_API_URL =
+  "https://market99.tech/tmp/ynex/wms_api/CT_scanning_data";
+export const CT_SCANNING_DATA_PHP_URL =
+  "https://market99.tech/tmp/ynex/wms_api/CT_scanning_data.php";
+
+function getScopedDocNo(docNo: string, apiScope: ScanningApiScope = "wms"): string {
+  return apiScope === "ct" ? `ct:${docNo}` : docNo;
+}
 export const PENDING_GRN_ITEMS_API_URL =
   "https://market99.tech/tmp/ynex/wms_api/pending_grn_items";
 export const PENDING_GRN_ITEMS_PHP_URL =
@@ -282,8 +292,9 @@ export async function saveScanningDataLocally(
  */
 export async function loadScanningDataFromStorage(
   docNo: string,
+  apiScope: ScanningApiScope = "wms",
 ): Promise<LocalScanningItem[] | null> {
-  const keys = getDocKeys(docNo);
+  const keys = getDocKeys(getScopedDocNo(docNo, apiScope));
 
   // Check in-memory first
   for (const k of keys) {
@@ -347,79 +358,86 @@ export async function loadScanningDataFromStorage(
 }
 
 /**
- * Background fetch and cache pick list data from server after registration
+ * Helper to POST to primaryUrl and fall back to phpUrl if primary fails, returns non-2xx, or returns non-JSON (e.g. HTML).
  */
-export async function fetchAndCacheScanningData(
-  documentNumber: string,
-): Promise<LocalScanningDataPayload | null> {
-  const docNo = String(documentNumber || "").trim();
-  if (!docNo) return null;
-
-  console.log(`[LocalCache] Background fetching scanning data for: ${docNo}`);
-
-  const postBody = JSON.stringify({ document_number: docNo });
+async function postScanningDataWithFallback(
+  primaryUrl: string,
+  phpUrl: string,
+  postBody: string,
+): Promise<{ url: string; status: number; data: LocalScanningDataPayload } | null> {
   const headers = {
     Accept: "application/json",
     "Content-Type": "application/json",
   };
+  const urls = primaryUrl === phpUrl ? [primaryUrl] : [primaryUrl, phpUrl];
 
-  let response: Response | null = null;
-
-  try {
-    response = await fetch(SCANNING_DATA_API_URL, {
-      method: "POST",
-      headers,
-      body: postBody,
-    });
-  } catch (err: any) {
-    console.log(
-      `[LocalCache] Primary URL failed, trying .php endpoint...`,
-      err?.message,
-    );
+  for (const url of urls) {
     try {
-      response = await fetch(SCANNING_DATA_PHP_URL, {
+      const response = await fetch(url, {
         method: "POST",
         headers,
         body: postBody,
       });
-    } catch (err2: any) {
-      console.error(
-        `[LocalCache] Both scanning_data endpoints failed:`,
-        err2?.message,
-      );
-      return null;
+      const resolvedUrl = response.url || url;
+      const rawText = await response.text();
+      console.log(`[LocalCache] API URL: ${resolvedUrl} | Status: ${response.status}`);
+
+      if (!response.ok || !rawText.trim()) {
+        continue;
+      }
+
+      try {
+        const parsed: LocalScanningDataPayload = JSON.parse(rawText);
+        return { url: resolvedUrl, status: response.status, data: parsed };
+      } catch (parseErr: any) {
+        console.warn(
+          `[LocalCache] Non-JSON response from ${resolvedUrl}: ${parseErr?.message}`,
+        );
+      }
+    } catch (netErr: any) {
+      console.log(`[LocalCache] Request failed for ${url}:`, netErr?.message);
     }
   }
 
-  if (!response) return null;
+  return null;
+}
 
-  try {
-    const rawText = await response.text();
-    console.log(`[LocalCache] API Response Status: ${response.status}`);
+/**
+ * Background fetch and cache pick list data from server after registration
+ */
+export async function fetchAndCacheScanningData(
+  documentNumber: string,
+  apiScope: ScanningApiScope = "wms",
+): Promise<LocalScanningDataPayload | null> {
+  const docNo = String(documentNumber || "").trim();
+  if (!docNo) return null;
 
-    if (!rawText.trim()) {
-      console.warn(`[LocalCache] Server returned empty response for ${docNo}`);
-      return null;
-    }
+  const primaryUrl =
+    apiScope === "ct" ? CT_SCANNING_DATA_PHP_URL : SCANNING_DATA_API_URL;
+  const phpUrl =
+    apiScope === "ct" ? CT_SCANNING_DATA_API_URL : SCANNING_DATA_PHP_URL;
 
-    const res: LocalScanningDataPayload = JSON.parse(rawText);
-    console.log(
-      `[LocalCache] Received payload for ${docNo}: status=${res?.status}, total_items=${res?.total_items || res?.items?.length || 0}`,
-    );
+  console.log(`[LocalCache] Background fetching scanning data (${apiScope}) for: ${docNo} -> ${primaryUrl}`);
 
-    if (res && res.status === true && Array.isArray(res.items)) {
-      await saveScanningDataLocally(docNo, res);
-      return res;
-    } else {
-      console.warn(
-        `[LocalCache] Scanning data returned status false:`,
-        res?.message,
-      );
-    }
-  } catch (err: any) {
-    console.error(
-      `[LocalCache] Error parsing scanning_data JSON:`,
-      err?.message,
+  const result = await postScanningDataWithFallback(
+    primaryUrl,
+    phpUrl,
+    JSON.stringify({ document_number: docNo }),
+  );
+  if (!result) return null;
+
+  const res = result.data;
+  console.log(
+    `[LocalCache] Received payload for ${docNo}: status=${res?.status}, total_items=${res?.total_items || res?.items?.length || 0}`,
+  );
+
+  if (res && res.status === true && Array.isArray(res.items)) {
+    await saveScanningDataLocally(getScopedDocNo(docNo, apiScope), res);
+    return res;
+  } else {
+    console.warn(
+      `[LocalCache] Scanning data returned status false:`,
+      res?.message,
     );
   }
 
@@ -436,11 +454,17 @@ export async function syncDocumentScanningData(
     statusText: string,
     itemCount?: number,
   ) => void,
+  apiScope: ScanningApiScope = "wms",
 ): Promise<{ success: boolean; itemCount: number; message: string }> {
   const docNo = String(documentNumber || "").trim();
   if (!docNo) {
     return { success: false, itemCount: 0, message: "Document number missing" };
   }
+
+  const primaryUrl =
+    apiScope === "ct" ? CT_SCANNING_DATA_PHP_URL : SCANNING_DATA_API_URL;
+  const phpUrl =
+    apiScope === "ct" ? CT_SCANNING_DATA_API_URL : SCANNING_DATA_PHP_URL;
 
   onProgress?.(15, "Connecting to WMS server...");
   await new Promise((r) => setTimeout(r, 120));
@@ -448,54 +472,32 @@ export async function syncDocumentScanningData(
   onProgress?.(35, "Fetching picklist line items...");
 
   try {
-    const postBody = JSON.stringify({ document_number: docNo });
-    const headers = {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    };
-
-    let response: Response | null = null;
-    try {
-      response = await fetch(SCANNING_DATA_API_URL, {
-        method: "POST",
-        headers,
-        body: postBody,
-      });
-    } catch (e1: any) {
-      console.log(`[LocalCache] Primary URL retry via PHP...`, e1?.message);
-      response = await fetch(SCANNING_DATA_PHP_URL, {
-        method: "POST",
-        headers,
-        body: postBody,
-      });
-    }
+    const result = await postScanningDataWithFallback(
+      primaryUrl,
+      phpUrl,
+      JSON.stringify({ document_number: docNo }),
+    );
 
     onProgress?.(65, "Receiving picklist data payload...");
     await new Promise((r) => setTimeout(r, 80));
 
-    if (!response || !response.ok) {
+    if (!result) {
       onProgress?.(100, "Proceeding with live network lookup...", 0);
       return {
         success: false,
         itemCount: 0,
-        message: "Server responded with non-200",
+        message: "Server returned invalid or empty response",
       };
     }
 
-    const rawText = await response.text();
     onProgress?.(80, "Validating & indexing items...");
     await new Promise((r) => setTimeout(r, 80));
 
-    if (!rawText.trim()) {
-      onProgress?.(100, "No offline items found. Ready.", 0);
-      return { success: false, itemCount: 0, message: "Empty response" };
-    }
-
-    const res: LocalScanningDataPayload = JSON.parse(rawText);
+    const res = result.data;
 
     if (res && res.status === true && Array.isArray(res.items)) {
       onProgress?.(92, "Committing items to local offline storage...");
-      await saveScanningDataLocally(docNo, res);
+      await saveScanningDataLocally(getScopedDocNo(docNo, apiScope), res);
       const count = res.items.length;
       onProgress?.(100, `Synced ${count} items successfully!`, count);
       return { success: true, itemCount: count, message: "Sync complete" };
@@ -525,6 +527,7 @@ export async function findItemLocalOrRemote(
   docNo: string,
   itemCode: string,
   remoteFindItemFallback: (d: string, i: string) => Promise<ApiResponse>,
+  apiScope: ScanningApiScope = "wms",
 ): Promise<ApiResponse> {
   const trimmedItem = String(itemCode || "").trim();
   const trimmedDoc = String(docNo || "").trim();
@@ -536,14 +539,16 @@ export async function findItemLocalOrRemote(
     };
   }
 
+  const scopedDoc = getScopedDocNo(trimmedDoc, apiScope);
+
   // 1. Check in-memory index
-  const key = getItemKey(trimmedDoc, trimmedItem);
+  const key = getItemKey(scopedDoc, trimmedItem);
   let localItem = itemLookupCache.get(key);
   let storageType = "in-memory fast cache";
 
   // 2. If not in memory, try loading storage for this doc
   if (!localItem) {
-    const docItems = await loadScanningDataFromStorage(trimmedDoc);
+    const docItems = await loadScanningDataFromStorage(trimmedDoc, apiScope);
     if (docItems && Array.isArray(docItems)) {
       const cleanSearch = trimmedItem.toLowerCase();
       localItem = docItems.find((it) => {
@@ -990,6 +995,7 @@ export async function fetchAndCachePutawayGrnItems(params: {
 
   try {
     const rawText = await response.text();
+    console.log(`[LocalCache] Sync API URL: ${response.url || "(unknown URL)"} | Status: ${response.status}`);
     console.log(`[PutawayCache] API Response Status: ${response.status}`);
     console.log("==============================================");
     console.log("FETCH PENDING GRN ITEMS RESPONSE:", rawText);
@@ -1095,6 +1101,7 @@ export async function syncPutawayGrnData(
     }
 
     const rawText = await response.text();
+    console.log(`[LocalCache] Sync API URL: ${response.url || "(unknown URL)"} | Status: ${response.status}`);
     onProgress?.(80, 'Validating & indexing SKU items...');
     await new Promise((r) => setTimeout(r, 80));
 
@@ -1307,25 +1314,34 @@ export interface InProgressScanData {
   lastUpdated: number;
 }
 
+function getInProgressScanKeys(docNo: string, apiScope: ScanningApiScope = "wms"): { primaryKey: string; legacyKey: string | null } {
+  const prefix = apiScope === "ct" ? "@ct_in_progress_scan_" : "@wms_in_progress_scan_";
+  const rawClean = String(docNo || "").trim().toLowerCase();
+  const normalized = rawClean.replace(/^scnd-?/i, "") || rawClean;
+  const primaryKey = `${prefix}${normalized}`;
+  const legacyKey = rawClean !== normalized ? `${prefix}${rawClean}` : null;
+  return { primaryKey, legacyKey };
+}
+
 /**
  * Save in-progress scanned items locally for a document
  */
 export async function saveInProgressScannedItems(
   docNo: string,
   items: any[],
-  currentBox?: number
+  currentBox?: number,
+  apiScope: ScanningApiScope = "wms"
 ): Promise<void> {
   if (!docNo) return;
   try {
-    const clean = String(docNo).trim().toLowerCase();
-    const key = `@wms_in_progress_scan_${clean}`;
+    const { primaryKey } = getInProgressScanKeys(docNo, apiScope);
     const payload: InProgressScanData = {
       documentNumber: docNo,
       items,
       currentBox: currentBox || 1,
       lastUpdated: Date.now(),
     };
-    await SafeStorage.setItem(key, JSON.stringify(payload));
+    await SafeStorage.setItem(primaryKey, JSON.stringify(payload));
   } catch (err) {
     console.error("Save in-progress scanned items error:", err);
   }
@@ -1335,13 +1351,16 @@ export async function saveInProgressScannedItems(
  * Load in-progress scanned items locally for a document
  */
 export async function loadInProgressScannedItems(
-  docNo: string
+  docNo: string,
+  apiScope: ScanningApiScope = "wms"
 ): Promise<InProgressScanData | null> {
   if (!docNo) return null;
   try {
-    const clean = String(docNo).trim().toLowerCase();
-    const key = `@wms_in_progress_scan_${clean}`;
-    const raw = await SafeStorage.getItem(key);
+    const { primaryKey, legacyKey } = getInProgressScanKeys(docNo, apiScope);
+    let raw = await SafeStorage.getItem(primaryKey);
+    if (!raw && legacyKey) {
+      raw = await SafeStorage.getItem(legacyKey);
+    }
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && Array.isArray(parsed.items)) {
@@ -1357,13 +1376,16 @@ export async function loadInProgressScannedItems(
  * Clear in-progress scanned items after successful final submit
  */
 export async function clearInProgressScannedItems(
-  docNo: string
+  docNo: string,
+  apiScope: ScanningApiScope = "wms"
 ): Promise<void> {
   if (!docNo) return;
   try {
-    const clean = String(docNo).trim().toLowerCase();
-    const key = `@wms_in_progress_scan_${clean}`;
-    await SafeStorage.removeItem(key);
+    const { primaryKey, legacyKey } = getInProgressScanKeys(docNo, apiScope);
+    await SafeStorage.removeItem(primaryKey);
+    if (legacyKey) {
+      await SafeStorage.removeItem(legacyKey);
+    }
   } catch (err) {
     console.error("Clear in-progress scanned items error:", err);
   }

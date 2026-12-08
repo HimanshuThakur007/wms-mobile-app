@@ -7,6 +7,7 @@ import {
   loadInProgressScannedItems,
 } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
+import { speakQuantityInHindi } from '../utils/hindiSpeech';
 
 export interface PutawayScannedItem {
   id: number;
@@ -90,9 +91,13 @@ export function usePutawayScanningSession({
   // Auto-save in-progress scanned items
   useEffect(() => {
     if (isRestoringSessionRef.current) return;
-    if (activeGrn) {
+    if (!activeGrn) return;
+
+    const timer = setTimeout(() => {
       saveInProgressScannedItems(activeGrn, allScannedItems);
-    }
+    }, 150);
+
+    return () => clearTimeout(timer);
   }, [allScannedItems, activeGrn]);
 
   const processValidScan = useCallback(
@@ -163,6 +168,7 @@ export function usePutawayScanningSession({
       };
 
       setAllScannedItems((prev) => [newItem, ...prev]);
+      speakQuantityInHindi(reqQty);
     },
     [allScannedItems, activeGrn, binLocation]
   );
@@ -243,6 +249,7 @@ export function usePutawayScanningSession({
     };
 
     setAllScannedItems((prev) => [newItem, ...prev]);
+    speakQuantityInHindi(qty);
     closeDuplicateModal();
   }, [duplicateItem, duplicateQty, grnDepartmentParam, binDepartment, t, closeDuplicateModal]);
 
@@ -281,6 +288,7 @@ export function usePutawayScanningSession({
         it.id === editQtyItem.id ? { ...it, packedqty: qty, itemstatus: 'revised' } : it
       )
     );
+    speakQuantityInHindi(qty);
     setEditQtyVisible(false);
     setEditQtyItem(null);
     setEditQtyValue('');

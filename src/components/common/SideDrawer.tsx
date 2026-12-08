@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { getAppVersionInfo } from '../../utils/appVersion';
 import { ThemeToggle } from './ThemeToggle';
 import { BrandLogo } from './BrandLogo';
 import { borderRadius, spacing } from '../../constants/theme';
@@ -43,6 +44,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ visible, onClose }) => {
   const { user, logout } = useAuth();
   const { colors } = useTheme();
   const { t } = useLanguage();
+  const { versionName, buildNumber } = getAppVersionInfo();
 
   const [wmsExpanded, setWmsExpanded] = useState(true);
   const [containerExpanded, setContainerExpanded] = useState(true);
@@ -508,7 +510,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ visible, onClose }) => {
             </View>
 
             <Text style={[styles.versionText, { color: colors.textMuted }]}>
-              WMS Pro v2.4.1 • Build 5702
+              WMS Pro v{versionName} • Build {buildNumber}
             </Text>
           </View>
         </View>
@@ -555,12 +557,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   drawerBrandTitle: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '800',
     letterSpacing: 0.3,
   },
   drawerBrandSub: {
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: monoFont,
     fontWeight: '700',
     marginTop: 1,
@@ -598,7 +600,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   userEmail: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     marginTop: 2,
   },
@@ -614,12 +616,12 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.sm,
   },
   rolePillText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   facilityPill: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '700',
     paddingHorizontal: 6,
@@ -635,7 +637,7 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.lg,
   },
   sectionHeading: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.8,
@@ -657,7 +659,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   menuItemText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
   },
   badgeWrap: {
@@ -666,7 +668,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.sm,
   },
   badgeText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -696,7 +698,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   packingGroupTitle: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '800',
   },
   subMenuList: {
@@ -718,7 +720,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   subMenuItemText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '600',
   },
   subBadge: {
@@ -727,7 +729,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.sm,
   },
   subBadgeText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -759,12 +761,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   logoutText: {
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '700',
   },
   versionText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '600',
     textAlign: 'center',

@@ -4,6 +4,7 @@ import { AppHeader } from '../common/AppHeader';
 
 interface WmsScanningHeaderProps {
   documentNumber: string;
+  branchName?: string;
   departments: string[];
   scannedCount: number;
   packedQty: number;
@@ -19,6 +20,7 @@ interface WmsScanningHeaderProps {
 
 export const WmsScanningHeader: React.FC<WmsScanningHeaderProps> = ({
   documentNumber,
+  branchName,
   departments,
   scannedCount,
   packedQty,
@@ -39,6 +41,7 @@ export const WmsScanningHeader: React.FC<WmsScanningHeaderProps> = ({
       onBack={onBack}
       moduleTag={t('WMS PACKING — SCANNING')}
       docNumber={documentNumber || t('No Document')}
+      subtitle={branchName ? `${t('Branch')}: ${branchName}` : undefined}
       departments={departments}
       countNumber={scannedCount}
       countLabel={t('scanned')}

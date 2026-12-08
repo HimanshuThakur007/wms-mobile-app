@@ -98,12 +98,12 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   text: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
     letterSpacing: 0.3,
   },
   textSm: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '700',
   },
 });

@@ -3,6 +3,7 @@ import {
   View,
   Text,
   TextInput,
+  type TextInputInstance,
   TouchableOpacity,
   ActivityIndicator,
   StyleSheet,
@@ -13,7 +14,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { borderRadius, monoFont } from '../../constants/theme';
 
 interface HardwareScanInputCardProps {
-  inputRef: React.RefObject<TextInput | null>;
+  inputRef: React.RefObject<TextInputInstance | null>;
   itemCode: string;
   inputFocused: boolean;
   scanning: boolean;
@@ -163,30 +164,31 @@ export const HardwareScanInputCard: React.FC<HardwareScanInputCardProps> = ({
 
 const styles = StyleSheet.create({
   scanCard: {
-    padding: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderBottomWidth: 1,
   },
   scanCardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    marginBottom: 10,
+    gap: 8,
+    marginBottom: 6,
   },
   scanIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: borderRadius.md,
+    width: 30,
+    height: 30,
+    borderRadius: borderRadius.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   scanCardTitle: {
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.3,
   },
   scanCardSubtitle: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     marginTop: 1,
   },
@@ -205,7 +207,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   activeLaserText: {
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.5,
@@ -218,14 +220,14 @@ const styles = StyleSheet.create({
   scanInputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: borderRadius.md,
-    minHeight: 44,
+    minHeight: 38,
   },
   scanTextInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     padding: 0,
     marginLeft: 6,

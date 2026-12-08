@@ -38,6 +38,7 @@ export interface Registration {
   document_number: string;
   doc_no?: string;
   organization_name?: string;
+  branch_name?: string;
   department: string;
   registered_at: string;
   status: string;

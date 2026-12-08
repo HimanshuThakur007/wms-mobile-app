@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   Alert,
   Platform,
   RefreshControl,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -20,9 +21,9 @@ import { useLanguage } from '../../../src/context/LanguageContext';
 import { AppHeader } from '../../../src/components/common/AppHeader';
 import { GrnSelectSheet, GrnDocumentItem } from '../../../src/components/common/GrnSelectSheet';
 import { DataSyncModal } from '../../../src/components/common/DataSyncModal';
+import { ApiLoadingOverlay } from '../../../src/components/common/ApiLoadingOverlay';
 import {
   getPutawayUserAssignments,
-  getDocuments,
   validateBinMaster,
   syncPutawayGrnData,
 } from '../../../src/services/api';
@@ -30,24 +31,11 @@ import { borderRadius, spacing } from '../../../src/constants/theme';
 
 const monoFont = Platform.select({ ios: 'System', android: 'sans-serif', default: 'System' });
 
-const DEFAULT_GRNS: GrnDocumentItem[] = [
-  {
-    id: 'grn-1',
-    grn_number: 'GRN-1778',
-    supplier: 'Bill: STL20260427',
-    department: 'BATHROOM',
-    bill_no: 'STL20260427',
-    items_count: 1,
-    date: '2026-06-17',
-    status: 'active',
-    zone: 'BATHROOM',
-  },
-];
-
 export default function PutawayRegistrationScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { colors, isDark } = useTheme();
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const { t } = useLanguage();
   const { user } = useAuth();
 
@@ -60,6 +48,18 @@ export default function PutawayRegistrationScreen() {
   const [binLocation, setBinLocation] = useState('');
   const [grnSheetOpen, setGrnSheetOpen] = useState(false);
 
+  const grnMapRef = useRef<Map<string, GrnDocumentItem>>(new Map());
+  const selectedGrnRef = useRef<GrnDocumentItem | null>(null);
+  selectedGrnRef.current = selectedGrn;
+
+  React.useEffect(() => {
+    const m = new Map<string, GrnDocumentItem>();
+    for (let i = 0; i < grnList.length; i++) {
+      m.set(grnList[i].grn_number, grnList[i]);
+    }
+    grnMapRef.current = m;
+  }, [grnList]);
+
   // Local Data Sync Modal states
   const [syncModalVisible, setSyncModalVisible] = useState(false);
   const [syncProgress, setSyncProgress] = useState(0);
@@ -67,12 +67,8 @@ export default function PutawayRegistrationScreen() {
   const [syncItemCount, setSyncItemCount] = useState<number | undefined>(undefined);
   const [syncComplete, setSyncComplete] = useState(false);
 
-  useEffect(() => {
-    loadGrnDocuments();
-  }, [user?.id]);
-
   useFocusEffect(
-    React.useCallback(() => {
+    useCallback(() => {
       loadGrnDocuments();
     }, [user?.id])
   );
@@ -131,62 +127,36 @@ export default function PutawayRegistrationScreen() {
         });
         setGrnList(Array.from(grnMap.values()));
       } else {
-        // Fallback to getDocuments if assignments API returns empty
-        const docs = await getDocuments();
-        if (Array.isArray(docs) && docs.length > 0) {
-          const mapped: GrnDocumentItem[] = docs.map((d, idx) => {
-            const docNum = d.document_number || `DOC-${d.id}`;
-            const isGrn = docNum.toUpperCase().startsWith('GRN');
-            const depts = Array.isArray(d.departments)
-              ? d.departments.map(String)
-              : typeof d.departments === 'string'
-              ? d.departments.split(',').map((s) => s.trim()).filter(Boolean)
-              : [];
-            return {
-              id: d.id || idx,
-              grn_number: isGrn ? docNum : `GRN-${docNum.replace(/^[A-Za-z]+-?/, '')}`,
-              supplier: d.organization_name || 'Inbound Supplier',
-              department: depts.join(', ') || 'General',
-              departments: depts,
-              items_count: depts.length > 0 ? depts.length * 8 + 6 : 16,
-              date: d.created_at ? d.created_at.substring(0, 10) : '2026-09-21',
-              status: d.status || 'Ready',
-              zone: `Zone ${String.fromCharCode(65 + (idx % 3))}`,
-            };
-          });
-          setGrnList(mapped);
-        } else {
-          setGrnList(DEFAULT_GRNS);
-        }
+        setGrnList([]);
       }
     } catch (e) {
       console.log('Error loading GRN documents:', e);
-      setGrnList(DEFAULT_GRNS);
+      setGrnList([]);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSelectGrn = (grnNum: string) => {
-    if (selectedGrn?.grn_number === grnNum) {
-      // In single-select putaway, tapping an already selected GRN card keeps it selected (prevents accidental deselection)
+  const handleSelectGrn = useCallback((grnNum: string) => {
+    if (selectedGrnRef.current?.grn_number === grnNum) {
       return;
     }
-    const found = grnList.find((g) => g.grn_number === grnNum);
+    const found = grnMapRef.current.get(grnNum);
     if (found) {
       setSelectedGrn(found);
-      const depts = found.departments && found.departments.length > 0
-        ? [...found.departments]
-        : found.department
-        ? found.department.split(',').map((s) => s.trim()).filter(Boolean)
-        : [];
+      const depts =
+        found.departments && found.departments.length > 0
+          ? [...found.departments]
+          : found.department
+          ? found.department.split(',').map((s) => s.trim()).filter(Boolean)
+          : [];
       setSelectedDepts(depts);
     }
-  };
+  }, []);
 
-  const handleToggleDept = (grnNum: string, deptName: string) => {
-    if (selectedGrn?.grn_number !== grnNum) {
-      const found = grnList.find((g) => g.grn_number === grnNum);
+  const handleToggleDept = useCallback((grnNum: string, deptName: string) => {
+    if (selectedGrnRef.current?.grn_number !== grnNum) {
+      const found = grnMapRef.current.get(grnNum);
       if (found) {
         setSelectedGrn(found);
         setSelectedDepts([deptName]);
@@ -194,14 +164,19 @@ export default function PutawayRegistrationScreen() {
       return;
     }
 
-    setSelectedDepts((prev) => {
-      if (prev.includes(deptName)) {
-        return prev.filter((d) => d !== deptName);
-      } else {
-        return [...prev, deptName];
-      }
-    });
-  };
+    setSelectedDepts((prev) =>
+      prev.includes(deptName)
+        ? prev.filter((d) => d !== deptName)
+        : [...prev, deptName]
+    );
+  }, []);
+
+  const selectedGrnNumbers = useMemo(
+    () => (selectedGrn ? [selectedGrn.grn_number] : []),
+    [selectedGrn?.grn_number]
+  );
+
+  const handleCloseGrnSheet = useCallback(() => setGrnSheetOpen(false), []);
 
   const handleToggleAllDepts = () => {
     if (!selectedGrn) return;
@@ -330,7 +305,7 @@ export default function PutawayRegistrationScreen() {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       {/* Unified Header */}
       <AppHeader
         showBack
@@ -344,7 +319,12 @@ export default function PutawayRegistrationScreen() {
         showLogout
       />
 
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
       <ScrollView
+        ref={scrollViewRef}
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
@@ -610,6 +590,7 @@ export default function PutawayRegistrationScreen() {
                 placeholderTextColor={colors.textMuted}
                 value={binLocation}
                 onChangeText={setBinLocation}
+                onFocus={() => setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 150)}
                 autoCapitalize="characters"
                 autoCorrect={false}
               />
@@ -648,13 +629,14 @@ export default function PutawayRegistrationScreen() {
           {!startingPutaway && <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />}
         </TouchableOpacity>
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* ── Reusable Single-Select GRN Sheet Modal ───────────── */}
       <GrnSelectSheet
         visible={grnSheetOpen}
-        onClose={() => setGrnSheetOpen(false)}
+        onClose={handleCloseGrnSheet}
         grns={grnList}
-        selectedGrns={selectedGrn ? [selectedGrn.grn_number] : []}
+        selectedGrns={selectedGrnNumbers}
         onToggleGrn={handleSelectGrn}
         singleSelect={true}
         accentColor={colors.violet}
@@ -673,6 +655,13 @@ export default function PutawayRegistrationScreen() {
         title={t('Syncing Inbound GRN Data')}
         completeTitle={t('GRN Items Sync Complete')}
         accentColor={colors.violet}
+      />
+
+      {/* Global API Loading Overlay */}
+      <ApiLoadingOverlay
+        visible={startingPutaway || loading}
+        message={startingPutaway ? (statusMessage || t('Preparing Putaway...')) : t('Loading GRN Assignments...')}
+        subtext={t('Communicating with WMS Server...', 'Communicating with WMS Server...')}
       />
     </View>
   );
@@ -701,7 +690,7 @@ const styles = StyleSheet.create({
     fontFamily: monoFont,
   },
   headerSubtitle: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     marginTop: 1,
   },
@@ -709,43 +698,43 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: spacing.md,
-    paddingBottom: 40,
-    gap: spacing.md,
+    padding: 10,
+    paddingBottom: 16,
+    gap: 10,
   },
   heroBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
+    gap: 10,
+    padding: 10,
+    borderRadius: borderRadius.md,
     borderWidth: 1,
   },
   heroIconBox: {
-    width: 38,
-    height: 38,
+    width: 32,
+    height: 32,
     borderRadius: borderRadius.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   heroTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
     fontFamily: monoFont,
   },
   heroSub: {
-    fontSize: 11,
-    marginTop: 2,
-    lineHeight: 15,
+    fontSize: 13,
+    marginTop: 1,
+    lineHeight: 14,
   },
   formCard: {
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
+    padding: 12,
+    borderRadius: borderRadius.md,
     borderWidth: 1,
-    gap: 16,
+    gap: 10,
   },
   formGroup: {
-    gap: 8,
+    gap: 6,
   },
   fieldLabelRow: {
     flexDirection: 'row',
@@ -753,7 +742,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   fieldLabel: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.5,
@@ -765,7 +754,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   singleBadgeText: {
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -773,27 +762,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
     borderRadius: borderRadius.md,
     borderWidth: 1.5,
   },
   selectBtnLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     flex: 1,
   },
   selectBtnText: {
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     flex: 1,
   },
   selectedGrnCard: {
-    padding: 12,
+    padding: 9,
     borderRadius: borderRadius.md,
     borderWidth: 1,
-    gap: 8,
+    gap: 6,
     marginTop: 2,
   },
   selectedGrnHeader: {
@@ -802,7 +791,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   selectedGrnNum: {
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -816,13 +805,13 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   detailItemLabel: {
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.3,
   },
   detailItemValue: {
-    fontSize: 11.5,
+    fontSize: 13.5,
     fontFamily: monoFont,
     fontWeight: '600',
   },
@@ -836,7 +825,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   selectAllLinkText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -855,7 +844,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   selectedDeptChipText: {
-    fontSize: 10.5,
+    fontSize: 11.5,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -881,7 +870,7 @@ const styles = StyleSheet.create({
   },
   binTextInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '700',
     padding: 0,
@@ -898,7 +887,7 @@ const styles = StyleSheet.create({
   },
   proceedBtnText: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
     flexShrink: 1,

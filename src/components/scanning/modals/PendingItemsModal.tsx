@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   View,
   Text,
@@ -9,29 +9,55 @@ import {
   TouchableWithoutFeedback,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../../context/ThemeContext';
+import { useLanguage } from '../../../context/LanguageContext';
 import { borderRadius, spacing, monoFont } from '../../../constants/theme';
 
 interface PendingItemsModalProps {
   visible: boolean;
-  markingPending: boolean;
+  markingPending?: boolean;
   pendingCountDisplay: number;
-  markingProgressText: string;
+  pendingItems?: any[];
+  markingProgressText?: string;
   onClose: () => void;
-  onConfirmMarkZeroAndSubmit: () => void;
+  onConfirmMarkZero: () => void;
 }
 
 export const PendingItemsModal: React.FC<PendingItemsModalProps> = ({
   visible,
-  markingPending,
+  markingPending = false,
   pendingCountDisplay,
-  markingProgressText,
+  pendingItems = [],
+  markingProgressText = '',
   onClose,
-  onConfirmMarkZeroAndSubmit,
+  onConfirmMarkZero,
 }) => {
   const { colors } = useTheme();
+  const { t } = useLanguage();
+
+  const departmentBreakdown = useMemo(() => {
+    if (!pendingItems || pendingItems.length === 0) return [];
+    const groups = new Map<string, { count: number; qty: number }>();
+    for (const pi of pendingItems) {
+      const dept = String(pi?.department || '').trim() || t('General');
+      const existing = groups.get(dept);
+      const reqQty = Number(pi?.qty ?? pi?.requested_quantity ?? 1) || 1;
+      if (existing) {
+        existing.count += 1;
+        existing.qty += reqQty;
+      } else {
+        groups.set(dept, { count: 1, qty: reqQty });
+      }
+    }
+    return Array.from(groups.entries()).map(([department, stats]) => ({
+      department,
+      count: stats.count,
+      qty: Math.floor(stats.qty),
+    }));
+  }, [pendingItems, t]);
 
   return (
     <Modal
@@ -77,12 +103,12 @@ export const PendingItemsModal: React.FC<PendingItemsModalProps> = ({
                     <Text
                       style={[styles.modalTitle, { color: colors.textPrimary }]}
                     >
-                      Pending Items Detected
+                      {t('Mark Pending Items as 0')}
                     </Text>
                     <Text
                       style={[styles.modalSubtitle, { color: colors.textMuted }]}
                     >
-                      Action required before submitting batch
+                      {t('Add unscanned items to cart with quantity 0')}
                     </Text>
                   </View>
                   {!markingPending && (
@@ -119,8 +145,8 @@ export const PendingItemsModal: React.FC<PendingItemsModalProps> = ({
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.pendingCountHeading, { color: colors.amber }]}>
                         {pendingCountDisplay === 1
-                          ? '1 Pending Item Found'
-                          : `${pendingCountDisplay} Pending Items Found`}
+                          ? t('1 Pending Item Found')
+                          : `${pendingCountDisplay} ${t('Pending Items Found')}`}
                       </Text>
                       <Text
                         style={[
@@ -128,11 +154,32 @@ export const PendingItemsModal: React.FC<PendingItemsModalProps> = ({
                           { color: colors.textSecondary },
                         ]}
                       >
-                        Unscanned items cannot remain pending during submission.
+                        {t('These items have not been scanned yet.')}
                       </Text>
                     </View>
                   </View>
                 </View>
+
+                {/* Department-wise Pendency Breakdown */}
+                {departmentBreakdown.length > 0 && (
+                  <View style={[styles.deptListWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                    <Text style={[styles.deptListHeader, { color: colors.textMuted }]}>
+                      {t('DEPARTMENT-WISE PENDENCY', 'DEPARTMENT-WISE PENDENCY')}
+                    </Text>
+                    <ScrollView style={styles.deptListScroll} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+                      {departmentBreakdown.map((entry) => (
+                        <View key={entry.department} style={[styles.deptRow, { borderTopColor: colors.border }]}>
+                          <Text style={[styles.deptRowName, { color: colors.textPrimary }]} numberOfLines={1}>
+                            {entry.department}
+                          </Text>
+                          <Text style={[styles.deptRowCount, { color: colors.amber }]}>
+                            {entry.count} {entry.count === 1 ? t('item') : t('items')} · {entry.qty} {t('qty')}
+                          </Text>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  </View>
+                )}
 
                 <Text
                   style={[
@@ -140,9 +187,7 @@ export const PendingItemsModal: React.FC<PendingItemsModalProps> = ({
                     { color: colors.textSecondary },
                   ]}
                 >
-                  To proceed, all pending items will be marked with quantity{' '}
-                  <Text style={{ fontWeight: '800', color: colors.textPrimary }}>0</Text>.
-                  Once all items are marked 0, the packing list will be submitted automatically.
+                  {t('All pending items will be added to your cart with packed quantity 0. They will NOT be saved to the server until you tap Submit Packing List.')}
                 </Text>
 
                 {/* Marking progress indicator */}
@@ -155,7 +200,7 @@ export const PendingItemsModal: React.FC<PendingItemsModalProps> = ({
                         { color: colors.amber },
                       ]}
                     >
-                      {markingProgressText || 'Processing items...'}
+                      {markingProgressText || t('Processing items...')}
                     </Text>
                   </View>
                 )}
@@ -180,7 +225,7 @@ export const PendingItemsModal: React.FC<PendingItemsModalProps> = ({
                         { color: colors.textSecondary },
                       ]}
                     >
-                      Keep Scanning
+                      {t('Keep Scanning')}
                     </Text>
                   </TouchableOpacity>
 
@@ -193,7 +238,7 @@ export const PendingItemsModal: React.FC<PendingItemsModalProps> = ({
                       },
                     ]}
                     disabled={markingPending}
-                    onPress={onConfirmMarkZeroAndSubmit}
+                    onPress={onConfirmMarkZero}
                   >
                     {markingPending ? (
                       <ActivityIndicator size="small" color="#0B0F14" />
@@ -204,7 +249,7 @@ export const PendingItemsModal: React.FC<PendingItemsModalProps> = ({
                           { color: '#0B0F14' },
                         ]}
                       >
-                        Mark 0 & Submit
+                        {t('Mark 0 in Cart')}
                       </Text>
                     )}
                   </TouchableOpacity>
@@ -256,7 +301,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   modalSubtitle: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     marginTop: 1,
   },
@@ -283,16 +328,52 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   pendingCountHeading: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '800',
     marginBottom: 2,
   },
   pendingCountSub: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
   },
-  pendingInstructionText: {
+  deptListWrap: {
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginBottom: 10,
+  },
+  deptListHeader: {
     fontSize: 11,
+    fontFamily: monoFont,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+    marginBottom: 6,
+  },
+  deptListScroll: {
+    maxHeight: 140,
+  },
+  deptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 8,
+  },
+  deptRowName: {
+    flex: 1,
+    fontSize: 13,
+    fontFamily: monoFont,
+    fontWeight: '700',
+  },
+  deptRowCount: {
+    fontSize: 12,
+    fontFamily: monoFont,
+    fontWeight: '800',
+  },
+  pendingInstructionText: {
+    fontSize: 13,
     fontFamily: monoFont,
     lineHeight: 16,
     marginBottom: 12,
@@ -305,7 +386,7 @@ const styles = StyleSheet.create({
     marginVertical: 8,
   },
   markingProgressText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -322,7 +403,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   modalCancelBtnText: {
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -333,7 +414,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   modalConfirmBtnText: {
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
   },

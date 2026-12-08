@@ -9,7 +9,7 @@ interface StatCardProps {
   item: StatItem;
 }
 
-export const StatCard: React.FC<StatCardProps> = ({ item }) => {
+export const StatCard: React.FC<StatCardProps> = React.memo(({ item }) => {
   const { colors } = useTheme();
 
   return (
@@ -52,7 +52,7 @@ export const StatCard: React.FC<StatCardProps> = ({ item }) => {
       </Text>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   card: {
@@ -85,7 +85,7 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   changeText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '800',
   },
   value: {
@@ -94,7 +94,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
   },
   title: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '600',
     marginTop: 3,
   },

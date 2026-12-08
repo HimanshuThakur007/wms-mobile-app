@@ -6,6 +6,28 @@ export interface SkuStat {
   rowCount: number;
 }
 
+export function parseBoxNumber(boxVal: string | number | undefined | null): number {
+  if (boxVal === undefined || boxVal === null || boxVal === '') return 1;
+  const str = String(boxVal).trim();
+  const afterSlash = str.includes('/') ? str.split('/').pop() || str : str;
+  const afterDash = afterSlash.includes('-') ? afterSlash.split('-').pop() || afterSlash : afterSlash;
+  const num = parseInt(afterDash.replace(/\D/g, ''), 10);
+  return !isNaN(num) && num >= 1 ? num : 1;
+}
+
+export function getMaxBoxNumber(items: ScanItem[], savedCurrentBox?: number | string | null): number {
+  let maxBox = Math.max(1, Number(savedCurrentBox || 1) || 1);
+  for (let i = 0; i < items.length; i++) {
+    const raw = items[i]?.box_no;
+    if (raw === undefined || raw === null || raw === '') continue;
+    const num = parseBoxNumber(raw);
+    if (num > maxBox) {
+      maxBox = num;
+    }
+  }
+  return maxBox;
+}
+
 export function getFormattedBoxNo(cleanDoc: string, group: string, boxNum: number): string {
   const seq = String(boxNum).padStart(2, '0');
   return `${cleanDoc}/${group}-${seq}`;
@@ -32,26 +54,70 @@ export function formatItemBoxNo(cleanDoc: string, group: string, boxVal: string 
   return `${cleanDoc}/${group}-${str}`;
 }
 
-export function calculateScanSummary(allScannedItems: ScanItem[], picklistItems: any[]): ScanSummary {
-  const activeScanned = allScannedItems.filter((it) => it.itemstatus !== 'cancelled');
-  const cancelledCount = allScannedItems.filter((it) => it.itemstatus === 'cancelled').length;
-  const revisedCount = allScannedItems.filter((it) => it.itemstatus === 'revised').length;
-  const packedQty = activeScanned.reduce((sum, it) => sum + Number(it.packedqty || 0), 0);
+export function isItemRevised(
+  item: ScanItem,
+  revisedItemIds: Set<number>,
+  skuStatsMap: Map<string, SkuStat>
+): boolean {
+  if (item.itemstatus === 'cancelled' || item.itemstatus === 'pending') return false;
+  if (item.itemstatus === 'revised' || revisedItemIds.has(item.id)) return true;
+  const skuKey = String(item.itemcode || '').trim().toLowerCase();
+  const skuStats = skuStatsMap.get(skuKey);
+  const requestedQty = Number(item.requested_quantity ?? (item as any).qty ?? 1) || 1;
+  const packedQty = Number(item.packedqty ?? (item as any).packed_qty ?? 0);
+  const totalSkuPacked = skuStats ? skuStats.totalPacked : packedQty;
+  return totalSkuPacked !== requestedQty || Boolean(skuStats && skuStats.rowCount > 1);
+}
 
-  const scannedCodeSet = new Set(
-    activeScanned.map((it) => String(it.itemcode || '').trim().toLowerCase()).filter(Boolean)
-  );
+export function calculateScanSummary(
+  allScannedItems: ScanItem[],
+  picklistItems: any[],
+  revisedItemIds?: Set<number>,
+  skuStatsMap?: Map<string, SkuStat>
+): ScanSummary {
+  const effectiveRevisedIds = revisedItemIds ?? new Set<number>();
+  const effectiveSkuStats = skuStatsMap ?? calculateSkuStatsMap(allScannedItems);
+
+  let cancelledCount = 0;
+  let revisedCount = 0;
+  let packedQty = 0;
+  let activeRequestedSum = 0;
+  const scannedCodeSet = new Set<string>();
+
+  for (let i = 0; i < allScannedItems.length; i++) {
+    const it = allScannedItems[i];
+    const status = it.itemstatus;
+    if (status === 'cancelled') {
+      cancelledCount++;
+    } else {
+      if (isItemRevised(it, effectiveRevisedIds, effectiveSkuStats)) {
+        revisedCount++;
+      }
+      packedQty += Number(it.packedqty || 0);
+      activeRequestedSum += Number(it.requested_quantity || 1);
+      const code = String(it.itemcode || '').trim().toLowerCase();
+      if (code) {
+        scannedCodeSet.add(code);
+      }
+    }
+  }
+
   const scannedItemsCount = scannedCodeSet.size;
 
   const totalItems =
     picklistItems.length > 0
       ? picklistItems.length
-      : Math.max(scannedItemsCount, allScannedItems.length);
+      : scannedItemsCount;
 
-  const requestedQty =
-    picklistItems.length > 0
-      ? picklistItems.reduce((sum, it) => sum + Number(it.qty ?? it.requested_quantity ?? 1), 0)
-      : activeScanned.reduce((sum, it) => sum + Number(it.requested_quantity || 1), 0);
+  let requestedQty = 0;
+  if (picklistItems.length > 0) {
+    for (let i = 0; i < picklistItems.length; i++) {
+      const it = picklistItems[i];
+      requestedQty += Number(it.qty ?? it.requested_quantity ?? 1);
+    }
+  } else {
+    requestedQty = activeRequestedSum;
+  }
 
   const pendingItems = Math.max(0, totalItems - scannedItemsCount);
 
@@ -86,6 +152,29 @@ export function calculateSkuStatsMap(allScannedItems: ScanItem[]): Map<string, S
   return map;
 }
 
+export function calculateCumulativePackedMap(allScannedItems: ScanItem[]): Map<any, number> {
+  const map = new Map<any, number>();
+  const runningTotals = new Map<string, number>();
+
+  for (let i = allScannedItems.length - 1; i >= 0; i--) {
+    const item = allScannedItems[i];
+    if (item.itemstatus === 'cancelled') {
+      map.set(item, 0);
+      continue;
+    }
+
+    const skuKey = String(item.itemcode || '').trim().toLowerCase();
+    const packed = Number(item.packedqty ?? (item as any).packed_qty ?? 0);
+    const prev = runningTotals.get(skuKey) || 0;
+    const currentTotal = prev + packed;
+    runningTotals.set(skuKey, currentTotal);
+
+    map.set(item, currentTotal);
+  }
+
+  return map;
+}
+
 export function getStatusBadge(status: string, colors: any, t: (str: string) => string) {
   if (status === 'revised') {
     return { label: t('REVISED'), color: colors.violet, bg: colors.violetMuted, border: colors.violet };
@@ -103,51 +192,73 @@ export function getReportItems(
   revisedItemIds: Set<number>,
   skuStatsMap: Map<string, SkuStat>
 ): ScanItem[] {
-  const scannedCodes = new Set(
-    allScannedItems
-      .filter((i) => i.itemstatus !== 'cancelled')
-      .map((i) => String(i.itemcode || '').trim().toLowerCase())
-  );
+  if (reportFilter === 'cancelled') {
+    return allScannedItems.filter((item) => item.itemstatus === 'cancelled');
+  }
+  if (reportFilter === 'revised') {
+    return allScannedItems.filter((item) => isItemRevised(item, revisedItemIds, skuStatsMap));
+  }
+  if (reportFilter === 'scanned') {
+    return allScannedItems.filter(
+      (item) => item.itemstatus !== 'cancelled' && !isItemRevised(item, revisedItemIds, skuStatsMap)
+    );
+  }
+
+  const activeBySku = new Map<string, ScanItem>();
+  for (let i = 0; i < allScannedItems.length; i++) {
+    const item = allScannedItems[i];
+    if (item.itemstatus === 'cancelled') continue;
+    const skuKey = String(item.itemcode || '').trim().toLowerCase();
+    if (!skuKey) continue;
+    if (!activeBySku.has(skuKey)) {
+      const skuStats = skuStatsMap.get(skuKey);
+      const totalPacked = skuStats ? skuStats.totalPacked : Number(item.packedqty ?? (item as any).packed_qty ?? 0);
+      activeBySku.set(skuKey, {
+        ...item,
+        packedqty: totalPacked,
+        itemstatus: isItemRevised(item, revisedItemIds, skuStatsMap) ? 'revised' : (item.itemstatus || 'scanned'),
+      });
+    }
+  }
+
+  if (reportFilter === 'total') {
+    if (picklistItems.length > 0) {
+      return picklistItems.map((it, idx) => {
+        const code = String(it.itemcode || it.item || '').trim();
+        const skuKey = code.toLowerCase();
+        const existing = activeBySku.get(skuKey);
+        if (existing) {
+          return {
+            ...existing,
+            department: it.department || existing.department || '',
+            requested_quantity: Number(it.qty ?? it.requested_quantity ?? existing.requested_quantity ?? 1),
+          };
+        }
+        return {
+          id: -1000 - idx,
+          itemcode: code,
+          box_no: '—',
+          department: it.department || '',
+          requested_quantity: Number(it.qty ?? it.requested_quantity ?? 1),
+          packedqty: 0,
+          itemstatus: 'pending',
+        } as ScanItem;
+      });
+    }
+    return Array.from(activeBySku.values());
+  }
+
   const pendingItems = picklistItems
-    .filter((it) => !scannedCodes.has(String(it.itemcode || '').trim().toLowerCase()))
+    .filter((it) => !activeBySku.has(String(it.itemcode || it.item || '').trim().toLowerCase()))
     .map((it, idx) => ({
       id: -1000 - idx,
-      itemcode: it.itemcode,
+      itemcode: it.itemcode || it.item || '',
       box_no: '—',
+      department: it.department || '',
       requested_quantity: Number(it.qty ?? it.requested_quantity ?? 1),
       packedqty: 0,
       itemstatus: 'pending',
     } as ScanItem));
 
-  if (reportFilter === 'cancelled') {
-    return allScannedItems.filter((item) => item.itemstatus === 'cancelled');
-  }
-  if (reportFilter === 'revised') {
-    return allScannedItems.filter((item) => {
-      if (item.itemstatus === 'cancelled') return false;
-      if (item.itemstatus === 'revised' || revisedItemIds.has(item.id)) return true;
-      const skuKey = String(item.itemcode || '').trim().toLowerCase();
-      const skuStats = skuStatsMap.get(skuKey);
-      const requestedQty = Number(item.requested_quantity ?? (item as any).qty ?? 1) || 1;
-      const packedQty = Number(item.packedqty ?? (item as any).packed_qty ?? 0);
-      const totalSkuPacked = skuStats ? skuStats.totalPacked : packedQty;
-      return totalSkuPacked !== requestedQty || (skuStats && skuStats.rowCount > 1);
-    });
-  }
-  if (reportFilter === 'scanned') {
-    return allScannedItems.filter((item) => {
-      if (item.itemstatus === 'cancelled') return false;
-      if (item.itemstatus === 'revised' || revisedItemIds.has(item.id)) return false;
-      const skuKey = String(item.itemcode || '').trim().toLowerCase();
-      const skuStats = skuStatsMap.get(skuKey);
-      const requestedQty = Number(item.requested_quantity ?? (item as any).qty ?? 1) || 1;
-      const packedQty = Number(item.packedqty ?? (item as any).packed_qty ?? 0);
-      const totalSkuPacked = skuStats ? skuStats.totalPacked : packedQty;
-      return totalSkuPacked === requestedQty && (!skuStats || skuStats.rowCount <= 1);
-    });
-  }
-  if (reportFilter === 'pending') {
-    return pendingItems;
-  }
-  return [...allScannedItems, ...pendingItems];
+  return pendingItems;
 }

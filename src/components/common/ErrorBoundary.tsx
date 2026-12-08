@@ -101,7 +101,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   subtitle: {
-    fontSize: 13,
+    fontSize: 15,
     color: '#94A3B8',
     textAlign: 'center',
     marginBottom: 16,
@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   errorText: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     color: '#FCA5A5',
   },
@@ -133,7 +133,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   buttonText: {
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
     color: '#0B0F14',

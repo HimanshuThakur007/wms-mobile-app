@@ -39,7 +39,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   langText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '800',
   },

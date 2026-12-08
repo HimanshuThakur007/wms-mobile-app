@@ -11,7 +11,7 @@ interface ActivityItemProps {
   onPress: () => void;
 }
 
-export const ActivityItem: React.FC<ActivityItemProps> = ({ item, onPress }) => {
+export const ActivityItem: React.FC<ActivityItemProps> = React.memo(({ item, onPress }) => {
   const { colors } = useTheme();
 
   const getStatusLabel = () => {
@@ -68,7 +68,7 @@ export const ActivityItem: React.FC<ActivityItemProps> = ({ item, onPress }) => 
       />
     </TouchableOpacity>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {
@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   code: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
@@ -111,15 +111,15 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   metaText: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '600',
   },
   dotSeparator: {
-    fontSize: 12,
+    fontSize: 14,
     marginHorizontal: 5,
   },
   timestamp: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '500',
   },
   chevron: {

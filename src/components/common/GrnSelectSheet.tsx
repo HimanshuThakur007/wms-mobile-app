@@ -1,13 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback, useDeferredValue } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   Modal,
   TouchableOpacity,
-  ScrollView,
+  FlatList,
   TextInput,
-  TouchableWithoutFeedback,
   KeyboardAvoidingView,
   Platform,
   Dimensions,
@@ -49,6 +48,223 @@ interface GrnSelectSheetProps {
 const monoFont = Platform.select({ ios: 'System', android: 'sans-serif', default: 'System' });
 const SCREEN_HEIGHT = Dimensions.get('window').height;
 
+interface GrnRowProps {
+  item: GrnDocumentItem;
+  isSelected: boolean;
+  activeSelectedDepts?: string[];
+  isDark: boolean;
+  accent: string;
+  colors: any;
+  singleSelect: boolean;
+  t: (str: string) => string;
+  onToggleGrn: (grnNumber: string) => void;
+  onToggleDept?: (grnNumber: string, deptName: string) => void;
+}
+
+const GrnRow: React.FC<GrnRowProps> = React.memo(({
+  item,
+  isSelected,
+  activeSelectedDepts,
+  isDark,
+  accent,
+  colors,
+  singleSelect,
+  t,
+  onToggleGrn,
+  onToggleDept,
+}) => {
+  const depts: string[] = item.departments && item.departments.length > 0
+    ? item.departments
+    : item.department
+    ? item.department.split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+
+  return (
+    <TouchableOpacity
+      style={[
+        styles.grnRow,
+        {
+          backgroundColor: isSelected
+            ? isDark
+              ? `${accent}18`
+              : '#FAF5FF'
+            : colors.surface,
+          borderColor: isSelected ? accent : colors.border,
+        },
+      ]}
+      activeOpacity={0.75}
+      onPress={() => {
+        if (!singleSelect || !isSelected) {
+          onToggleGrn(item.grn_number);
+        }
+      }}
+    >
+      {/* Checkbox / Radio */}
+      <View
+        style={[
+          styles.checkbox,
+          {
+            backgroundColor: isSelected ? accent : 'transparent',
+            borderColor: isSelected ? accent : colors.border,
+            borderRadius: singleSelect ? 10 : 5,
+          },
+        ]}
+      >
+        {isSelected && (
+          <Ionicons
+            name={singleSelect ? 'radio-button-on' : 'checkmark'}
+            size={singleSelect ? 11 : 12}
+            color="#FFFFFF"
+          />
+        )}
+      </View>
+
+      {/* GRN Main Info */}
+      <View style={styles.grnBody}>
+        <View style={styles.grnHeaderRow}>
+          <View style={styles.grnNumBox}>
+            <Ionicons
+              name="document-text"
+              size={14}
+              color={isSelected ? accent : colors.violet}
+            />
+            <Text style={[styles.grnNum, { color: colors.textPrimary }]} numberOfLines={1}>
+              {item.grn_number}
+            </Text>
+          </View>
+
+          {item.status ? (
+            <View
+              style={[
+                styles.statusPill,
+                {
+                  backgroundColor:
+                    item.status.toLowerCase() === 'active' || item.status.toLowerCase() === 'ready'
+                      ? `${colors.emerald}18`
+                      : colors.surface3,
+                  borderColor:
+                    item.status.toLowerCase() === 'active' || item.status.toLowerCase() === 'ready'
+                      ? `${colors.emerald}40`
+                      : colors.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statusPillText,
+                  {
+                    color:
+                      item.status.toLowerCase() === 'active' || item.status.toLowerCase() === 'ready'
+                        ? colors.emerald
+                        : colors.textSecondary,
+                  },
+                ]}
+              >
+                {t(item.status.toUpperCase())}
+              </Text>
+            </View>
+          ) : item.items_count !== undefined ? (
+            <View style={[styles.statusPill, { backgroundColor: colors.surface3, borderColor: colors.border }]}>
+              <Text style={[styles.statusPillText, { color: colors.textSecondary }]}>
+                {item.items_count} {item.items_count === 1 ? t('ITEM') : t('ITEMS')}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        {depts.length > 0 && (
+          <View style={styles.deptChipsWrap}>
+            {depts.map((deptName, dIdx) => {
+              const isDeptActive = isSelected
+                ? !activeSelectedDepts || activeSelectedDepts.length === 0 || activeSelectedDepts.includes(deptName)
+                : false;
+
+              return (
+                <TouchableOpacity
+                  key={`${item.id}-d-${dIdx}`}
+                  style={[
+                    styles.deptChip,
+                    {
+                      backgroundColor: isDeptActive
+                        ? `${accent}25`
+                        : isSelected
+                        ? `${colors.border}40`
+                        : `${accent}14`,
+                      borderColor: isDeptActive
+                        ? accent
+                        : isSelected
+                        ? colors.border
+                        : `${accent}30`,
+                    },
+                  ]}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    if (onToggleDept) {
+                      onToggleDept(item.grn_number, deptName);
+                    } else {
+                      onToggleGrn(item.grn_number);
+                    }
+                  }}
+                >
+                  <View
+                    style={[
+                      styles.miniCheckbox,
+                      {
+                        backgroundColor: isDeptActive ? accent : 'transparent',
+                        borderColor: isDeptActive ? accent : colors.textMuted,
+                      },
+                    ]}
+                  >
+                    {isDeptActive && <Ionicons name="checkmark" size={9} color="#FFFFFF" />}
+                  </View>
+                  <Text
+                    style={[
+                      styles.deptChipText,
+                      {
+                        color: isDeptActive ? accent : colors.textSecondary,
+                        fontWeight: isDeptActive ? '800' : '500',
+                      },
+                    ]}
+                  >
+                    {deptName}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+
+        <View style={styles.grnSubRow}>
+          {item.bill_no ? (
+            <View style={styles.metaItem}>
+              <Ionicons name="receipt-outline" size={11} color={colors.textMuted} />
+              <Text style={[styles.metaText, { color: colors.textSecondary }]} numberOfLines={1}>
+                {t('Bill')}: {item.bill_no}
+              </Text>
+            </View>
+          ) : item.supplier ? (
+            <View style={styles.metaItem}>
+              <Ionicons name="business-outline" size={11} color={colors.textMuted} />
+              <Text style={[styles.metaText, { color: colors.textSecondary }]} numberOfLines={1}>
+                {item.supplier}
+              </Text>
+            </View>
+          ) : null}
+
+          {item.date ? (
+            <View style={styles.metaItem}>
+              <Ionicons name="calendar-outline" size={11} color={colors.textMuted} />
+              <Text style={[styles.metaText, { color: colors.textMuted }]}>
+                {item.date}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+});
+
 export const GrnSelectSheet: React.FC<GrnSelectSheetProps> = ({
   visible,
   onClose,
@@ -66,13 +282,17 @@ export const GrnSelectSheet: React.FC<GrnSelectSheetProps> = ({
   const { colors, isDark } = useTheme();
   const { t } = useLanguage();
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
 
   const displayTitle = title || t('Select GRN Documents');
 
   const accent = accentColor || colors.violet;
 
+  const selectedGrnSet = useMemo(() => new Set(selectedGrns), [selectedGrns]);
+
   const filteredGrns = useMemo(() => {
-    const q = search.toLowerCase().trim();
+    if (!visible) return [];
+    const q = deferredSearch.toLowerCase().trim();
     if (!q) return grns;
     return grns.filter((g) => {
       const num = (g.grn_number || '').toLowerCase();
@@ -88,32 +308,60 @@ export const GrnSelectSheet: React.FC<GrnSelectSheetProps> = ({
         bill.includes(q)
       );
     });
-  }, [search, grns]);
+  }, [visible, deferredSearch, grns]);
 
   const allSelected = grns.length > 0 && selectedGrns.length === grns.length;
+
+  const renderGrnItem = useCallback(
+    ({ item }: { item: GrnDocumentItem }) => {
+      const isSelected = selectedGrnSet.has(item.grn_number);
+      return (
+        <GrnRow
+          item={item}
+          isSelected={isSelected}
+          activeSelectedDepts={isSelected ? selectedDepts : undefined}
+          isDark={isDark}
+          accent={accent}
+          colors={colors}
+          singleSelect={singleSelect}
+          t={t}
+          onToggleGrn={onToggleGrn}
+          onToggleDept={onToggleDept}
+        />
+      );
+    },
+    [selectedGrnSet, selectedDepts, isDark, accent, colors, singleSelect, t, onToggleGrn, onToggleDept]
+  );
+
+  const keyExtractor = useCallback((item: GrnDocumentItem, idx: number) => String(item.id ?? `${item.grn_number}-${idx}`), []);
+
+  if (!visible) return null;
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType="fade"
       onRequestClose={onClose}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={styles.overlay}>
-          <TouchableWithoutFeedback>
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              style={[
-                styles.sheetContainer,
-                {
-                  backgroundColor: colors.surface2,
-                  borderColor: colors.border,
-                  maxHeight: SCREEN_HEIGHT * 0.85,
-                  paddingBottom: Math.max(insets.bottom, 16),
-                },
-              ]}
-            >
+      <View style={styles.overlay}>
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={onClose}
+        />
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[
+            styles.sheetContainer,
+            {
+              backgroundColor: colors.surface2,
+              borderColor: colors.border,
+              maxHeight: SCREEN_HEIGHT * 0.85,
+              paddingBottom: Math.max(insets.bottom, 16),
+            },
+          ]}
+        >
               {/* Drag Handle */}
               <View style={[styles.handle, { backgroundColor: colors.border }]} />
 
@@ -206,224 +454,28 @@ export const GrnSelectSheet: React.FC<GrnSelectSheetProps> = ({
               )}
 
               {/* GRN List Scroll */}
-              <ScrollView
-                style={styles.listScroll}
-                contentContainerStyle={styles.listContent}
-                showsVerticalScrollIndicator={false}
-              >
-                {filteredGrns.length === 0 ? (
-                  <View style={styles.emptyWrap}>
-                    <Ionicons name="folder-open-outline" size={32} color={colors.textMuted} />
-                    <Text style={[styles.emptyText, { color: colors.textMuted }]}>
-                      {t('No GRN documents match')} "{search}"
-                    </Text>
-                  </View>
-                ) : (
-                  filteredGrns.map((item) => {
-                    const isSelected = selectedGrns.includes(item.grn_number);
-                    const depts: string[] = item.departments && item.departments.length > 0
-                      ? item.departments
-                      : item.department
-                      ? item.department.split(',').map((s) => s.trim()).filter(Boolean)
-                      : [];
-
-                    return (
-                      <TouchableOpacity
-                        key={item.id}
-                        style={[
-                          styles.grnRow,
-                          {
-                            backgroundColor: isSelected
-                              ? isDark
-                                ? `${accent}18`
-                                : '#FAF5FF'
-                              : colors.surface,
-                            borderColor: isSelected ? accent : colors.border,
-                          },
-                        ]}
-                        activeOpacity={0.75}
-                        onPress={() => {
-                          if (!singleSelect || !isSelected) {
-                            onToggleGrn(item.grn_number);
-                          }
-                        }}
-                      >
-                        {/* Checkbox / Radio */}
-                        <View
-                          style={[
-                            styles.checkbox,
-                            {
-                              backgroundColor: isSelected ? accent : 'transparent',
-                              borderColor: isSelected ? accent : colors.border,
-                              borderRadius: singleSelect ? 10 : 5,
-                            },
-                          ]}
-                        >
-                          {isSelected && (
-                            <Ionicons
-                              name={singleSelect ? 'radio-button-on' : 'checkmark'}
-                              size={singleSelect ? 11 : 12}
-                              color="#FFFFFF"
-                            />
-                          )}
-                        </View>
-
-                        {/* GRN Main Info */}
-                        <View style={styles.grnBody}>
-                          {/* Row 1: Document number + items/status badge */}
-                          <View style={styles.grnHeaderRow}>
-                            <View style={styles.grnNumBox}>
-                              <Ionicons
-                                name="document-text"
-                                size={14}
-                                color={isSelected ? accent : colors.violet}
-                              />
-                              <Text
-                                style={[
-                                  styles.grnNum,
-                                  { color: colors.textPrimary },
-                                ]}
-                                numberOfLines={1}
-                              >
-                                {item.grn_number}
-                              </Text>
-                            </View>
-
-                            {item.status ? (
-                              <View
-                                style={[
-                                  styles.statusPill,
-                                  {
-                                    backgroundColor:
-                                      item.status.toLowerCase() === 'active' || item.status.toLowerCase() === 'ready'
-                                        ? `${colors.emerald}18`
-                                        : colors.surface3,
-                                    borderColor:
-                                      item.status.toLowerCase() === 'active' || item.status.toLowerCase() === 'ready'
-                                        ? `${colors.emerald}40`
-                                        : colors.border,
-                                  },
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    styles.statusPillText,
-                                    {
-                                      color:
-                                        item.status.toLowerCase() === 'active' || item.status.toLowerCase() === 'ready'
-                                          ? colors.emerald
-                                          : colors.textSecondary,
-                                    },
-                                  ]}
-                                >
-                                  {t(item.status.toUpperCase())}
-                                </Text>
-                              </View>
-                            ) : item.items_count !== undefined ? (
-                              <View style={[styles.statusPill, { backgroundColor: colors.surface3, borderColor: colors.border }]}>
-                                <Text style={[styles.statusPillText, { color: colors.textSecondary }]}>
-                                  {item.items_count} {item.items_count === 1 ? t('ITEM') : t('ITEMS')}
-                                </Text>
-                              </View>
-                            ) : null}
-                          </View>
-
-                          {/* Row 2: Department selection chips on GRN card */}
-                          {depts.length > 0 && (
-                            <View style={styles.deptChipsWrap}>
-                              {depts.map((deptName, dIdx) => {
-                                const isDeptActive = isSelected
-                                  ? !selectedDepts || selectedDepts.length === 0 || selectedDepts.includes(deptName)
-                                  : false;
-
-                                return (
-                                  <TouchableOpacity
-                                    key={`${item.id}-d-${dIdx}`}
-                                    style={[
-                                      styles.deptChip,
-                                      {
-                                        backgroundColor: isDeptActive
-                                          ? `${accent}25`
-                                          : isSelected
-                                          ? `${colors.border}40`
-                                          : `${accent}14`,
-                                        borderColor: isDeptActive
-                                          ? accent
-                                          : isSelected
-                                          ? colors.border
-                                          : `${accent}30`,
-                                      },
-                                    ]}
-                                    activeOpacity={0.7}
-                                    onPress={() => {
-                                      if (onToggleDept) {
-                                        onToggleDept(item.grn_number, deptName);
-                                      } else {
-                                        onToggleGrn(item.grn_number);
-                                      }
-                                    }}
-                                  >
-                                    <View
-                                      style={[
-                                        styles.miniCheckbox,
-                                        {
-                                          backgroundColor: isDeptActive ? accent : 'transparent',
-                                          borderColor: isDeptActive ? accent : colors.textMuted,
-                                        },
-                                      ]}
-                                    >
-                                      {isDeptActive && <Ionicons name="checkmark" size={9} color="#FFFFFF" />}
-                                    </View>
-                                    <Text
-                                      style={[
-                                        styles.deptChipText,
-                                        {
-                                          color: isDeptActive ? accent : colors.textSecondary,
-                                          fontWeight: isDeptActive ? '800' : '500',
-                                        },
-                                      ]}
-                                    >
-                                      {deptName}
-                                    </Text>
-                                  </TouchableOpacity>
-                                );
-                              })}
-                            </View>
-                          )}
-
-                          {/* Row 3: Meta details (Bill / Supplier & Date) */}
-                          <View style={styles.grnSubRow}>
-                            {item.bill_no ? (
-                              <View style={styles.metaItem}>
-                                <Ionicons name="receipt-outline" size={11} color={colors.textMuted} />
-                                <Text style={[styles.metaText, { color: colors.textSecondary }]} numberOfLines={1}>
-                                  {t('Bill')}: {item.bill_no}
-                                </Text>
-                              </View>
-                            ) : item.supplier ? (
-                              <View style={styles.metaItem}>
-                                <Ionicons name="business-outline" size={11} color={colors.textMuted} />
-                                <Text style={[styles.metaText, { color: colors.textSecondary }]} numberOfLines={1}>
-                                  {item.supplier}
-                                </Text>
-                              </View>
-                            ) : null}
-
-                            {item.date ? (
-                              <View style={styles.metaItem}>
-                                <Ionicons name="calendar-outline" size={11} color={colors.textMuted} />
-                                <Text style={[styles.metaText, { color: colors.textMuted }]}>
-                                  {item.date}
-                                </Text>
-                              </View>
-                            ) : null}
-                          </View>
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })
-                )}
-              </ScrollView>
+              {filteredGrns.length === 0 ? (
+                <View style={styles.emptyWrap}>
+                  <Ionicons name="folder-open-outline" size={32} color={colors.textMuted} />
+                  <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+                    {t('No GRN documents match')} "{search}"
+                  </Text>
+                </View>
+              ) : (
+                <FlatList
+                  data={filteredGrns}
+                  renderItem={renderGrnItem}
+                  keyExtractor={keyExtractor}
+                  style={styles.listScroll}
+                  contentContainerStyle={styles.listContent}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={false}
+                  initialNumToRender={8}
+                  maxToRenderPerBatch={8}
+                  updateCellsBatchingPeriod={50}
+                  windowSize={3}
+                />
+              )}
 
               {/* Bottom Confirm Action */}
               <View style={[styles.bottomBar, { borderTopColor: colors.border }]}>
@@ -442,9 +494,7 @@ export const GrnSelectSheet: React.FC<GrnSelectSheetProps> = ({
                 </TouchableOpacity>
               </View>
             </KeyboardAvoidingView>
-          </TouchableWithoutFeedback>
-        </View>
-      </TouchableWithoutFeedback>
+      </View>
     </Modal>
   );
 };
@@ -482,7 +532,7 @@ const styles = StyleSheet.create({
     fontFamily: monoFont,
   },
   subtitle: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     marginTop: 2,
   },
@@ -493,7 +543,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   badgePillText: {
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -516,7 +566,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     padding: 0,
   },
@@ -530,13 +580,13 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   selectAllText: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '700',
     flex: 1,
   },
   selectAllCount: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -580,7 +630,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   grnNum: {
-    fontSize: 13.5,
+    fontSize: 15.5,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -591,7 +641,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   statusPillText: {
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.3,
@@ -612,7 +662,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   deptChipText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -637,7 +687,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   metaText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
   },
   emptyWrap: {
@@ -646,7 +696,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   emptyText: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
   },
   bottomBar: {
@@ -662,7 +712,7 @@ const styles = StyleSheet.create({
   },
   doneBtnText: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
     flexShrink: 1,

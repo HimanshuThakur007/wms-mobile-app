@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useCallback, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
+  FlatList,
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
@@ -31,6 +32,11 @@ export default function ContainerRegistrationScreen() {
   const { user } = useAuth();
   const { colors } = useTheme();
   const { t } = useLanguage();
+  const [expandedDocNos, setExpandedDocNos] = useState<Record<string, boolean>>({});
+
+  const toggleDocExpanded = useCallback((docNo: string) => {
+    setExpandedDocNos((prev) => ({ ...prev, [docNo]: !prev[docNo] }));
+  }, []);
 
   const userId = user?.id ? Number(user.id) : 1;
   const userName = user?.name || 'Operator';
@@ -40,6 +46,7 @@ export default function ContainerRegistrationScreen() {
     userName,
     defaultTab: (params.tab as 'register' | 'scan') || 'register',
     fallbackDepts: ['Container Freight', 'Pallet Tier Stacking', 'Cold Storage Bay'],
+    apiScope: 'ct',
   });
 
   useFocusEffect(
@@ -51,7 +58,7 @@ export default function ContainerRegistrationScreen() {
   const registeredDocs = useMemo(() => {
     const map = new Map<
       string,
-      { doc_no: string; organization_name: string; departments: string[] }
+      { doc_no: string; organization_name: string; branch_name: string; departments: string[] }
     >();
 
     session.registrations.forEach((r) => {
@@ -61,10 +68,14 @@ export default function ContainerRegistrationScreen() {
         map.set(docNo, {
           doc_no: docNo,
           organization_name: r.organization_name || 'Organization',
+          branch_name: r.branch_name || '',
           departments: [],
         });
       }
       const entry = map.get(docNo)!;
+      if (!entry.branch_name && r.branch_name) {
+        entry.branch_name = r.branch_name;
+      }
       const dept = r.department || 'Container';
       if (!entry.departments.includes(dept)) {
         entry.departments.push(dept);
@@ -74,38 +85,97 @@ export default function ContainerRegistrationScreen() {
     return Array.from(map.values());
   }, [session.registrations]);
 
-  const scanRows = useMemo(() => {
-    const q = session.scanSearch.toLowerCase().trim();
-    const rows: { id: string; doc_no: string; organization_name: string; department: string }[] = [];
+  const allScanRows = useMemo(() => {
+    const rows: { id: string; doc_no: string; organization_name: string; branch_name: string; department: string }[] = [];
 
     registeredDocs.forEach((d) => {
       d.departments.forEach((dept) => {
-        if (!q || d.doc_no.toLowerCase().includes(q) || dept.toLowerCase().includes(q) || d.organization_name.toLowerCase().includes(q)) {
-          rows.push({
-            id: `${d.doc_no}__${dept}`,
-            doc_no: d.doc_no,
-            organization_name: d.organization_name,
-            department: dept,
-          });
-        }
+        rows.push({
+          id: `${d.doc_no}__${dept}`,
+          doc_no: d.doc_no,
+          organization_name: d.organization_name,
+          branch_name: d.branch_name,
+          department: dept,
+        });
       });
     });
 
     return rows;
-  }, [registeredDocs, session.scanSearch]);
+  }, [registeredDocs]);
+
+  const scanRows = useMemo(() => {
+    const q = session.scanSearch.toLowerCase().trim();
+    if (!q) return allScanRows;
+    return allScanRows.filter(
+      (r) =>
+        r.doc_no.toLowerCase().includes(q) ||
+        r.department.toLowerCase().includes(q) ||
+        r.branch_name.toLowerCase().includes(q) ||
+        r.organization_name.toLowerCase().includes(q)
+    );
+  }, [allScanRows, session.scanSearch]);
 
   const selectedScanRows = useMemo(() => {
-    return scanRows.filter((r) => session.selectedScanRowIds.includes(r.id));
-  }, [scanRows, session.selectedScanRowIds]);
+    return allScanRows.filter((r) => session.selectedScanRowIds.includes(r.id));
+  }, [allScanRows, session.selectedScanRowIds]);
 
-  const isAllScanRowsSelected = useMemo(() => {
-    return scanRows.length > 0 && scanRows.every((r) => session.selectedScanRowIds.includes(r.id));
-  }, [scanRows, session.selectedScanRowIds]);
+  const activeScanDocNo = useMemo(() => {
+    return selectedScanRows.length > 0 ? selectedScanRows[0].doc_no : null;
+  }, [selectedScanRows]);
+
+  const groupedScanDocs = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        doc_no: string;
+        organization_name: string;
+        branch_name: string;
+        rows: { id: string; doc_no: string; organization_name: string; branch_name: string; department: string }[];
+      }
+    >();
+
+    scanRows.forEach((row) => {
+      if (!map.has(row.doc_no)) {
+        map.set(row.doc_no, {
+          doc_no: row.doc_no,
+          organization_name: row.organization_name,
+          branch_name: row.branch_name,
+          rows: [],
+        });
+      }
+      map.get(row.doc_no)!.rows.push(row);
+    });
+
+    return Array.from(map.values());
+  }, [scanRows]);
+
+  const handleToggleScanRow = (row: { id: string; doc_no: string }) => {
+    session.setSelectedScanRowIds((prev) => {
+      if (prev.includes(row.id)) {
+        return prev.filter((id) => id !== row.id);
+      }
+      const currentActiveDoc = allScanRows.find((r) => prev.includes(r.id))?.doc_no;
+      if (currentActiveDoc && currentActiveDoc !== row.doc_no) {
+        return prev;
+      }
+      return [...prev, row.id];
+    });
+  };
+
+  const handleToggleDocAll = (docGroup: { doc_no: string; rows: { id: string }[] }) => {
+    if (activeScanDocNo && activeScanDocNo !== docGroup.doc_no) return;
+    session.toggleAllScanRows(docGroup.rows.map((r) => r.id));
+  };
+
+  const handleClearScanSelection = () => {
+    session.setSelectedScanRowIds([]);
+  };
 
   const handleStartScan = async () => {
     if (selectedScanRows.length === 0) return;
     const docNos = Array.from(new Set(selectedScanRows.map((r) => r.doc_no)));
     const orgName = selectedScanRows[0]?.organization_name || 'Organization';
+    const branchNames = Array.from(new Set(selectedScanRows.map((r) => r.branch_name).filter(Boolean))).join(', ');
     const depts = Array.from(new Set(selectedScanRows.map((r) => r.department))).join(',');
     const primaryDocNo = docNos.join(', ');
 
@@ -116,6 +186,7 @@ export default function ContainerRegistrationScreen() {
         params: {
           document_number: primaryDocNo,
           organization_name: orgName,
+          branch_name: branchNames,
           departments: depts,
           user_id: String(userId),
         },
@@ -127,6 +198,7 @@ export default function ContainerRegistrationScreen() {
         params: {
           document_number: primaryDocNo,
           organization_name: orgName,
+          branch_name: branchNames,
           departments: depts,
           user_id: String(userId),
         },
@@ -135,7 +207,7 @@ export default function ContainerRegistrationScreen() {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       {/* Unified Header */}
       <AppHeader
         showBack
@@ -303,107 +375,246 @@ export default function ContainerRegistrationScreen() {
           </View>
         </ScrollView>
       ) : (
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          <View style={[styles.searchBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Ionicons name="search" size={18} color={colors.textMuted} />
-            <TextInput
-              style={[styles.searchInput, { color: colors.textPrimary }]}
-              placeholder={t('Search container document or freight bay...')}
-              placeholderTextColor={colors.textMuted}
-              value={session.scanSearch}
-              onChangeText={session.setScanSearch}
-            />
+        <View style={{ flex: 1 }}>
+          <View style={styles.scanHeaderControls}>
+            <View style={[styles.searchBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Ionicons name="search" size={18} color={colors.textMuted} />
+              <TextInput
+                style={[styles.searchInput, { color: colors.textPrimary }]}
+                placeholder={t('Search container document or freight bay...')}
+                placeholderTextColor={colors.textMuted}
+                value={session.scanSearch}
+                onChangeText={session.setScanSearch}
+              />
+              {session.scanSearch.length > 0 && (
+                <TouchableOpacity onPress={() => session.setScanSearch('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {activeScanDocNo && (
+              <View
+                style={[
+                  styles.activeDocBanner,
+                  {
+                    backgroundColor: colors.amberMuted,
+                    borderColor: `${colors.amber}50`,
+                  },
+                ]}
+              >
+                <View style={styles.activeDocBannerLeft}>
+                  <Ionicons name="checkmark-circle" size={18} color={colors.amber} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.activeDocBannerTitle, { color: colors.textPrimary }]}>
+                      {activeScanDocNo}
+                    </Text>
+                    <Text style={[styles.activeDocBannerSub, { color: colors.textSecondary }]}>
+                      {selectedScanRows.length} {t('department(s) selected · Other documents locked')}
+                    </Text>
+                  </View>
+                </View>
+                <TouchableOpacity
+                  style={[styles.clearSelectionBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                  onPress={handleClearScanSelection}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="close" size={14} color={colors.textPrimary} />
+                  <Text style={[styles.clearSelectionText, { color: colors.textPrimary }]}>{t('Clear')}</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
 
-          {scanRows.length === 0 ? (
+          {groupedScanDocs.length === 0 ? (
             <View style={styles.emptyState}>
               <Ionicons name="boat-outline" size={40} color={colors.textMuted} />
               <Text style={[styles.emptyText, { color: colors.textMuted }]}>{t('No registered containers found for loading.')}</Text>
             </View>
           ) : (
-            <>
-              {/* Select All Toggle Bar */}
-              <TouchableOpacity
-                style={[
-                  styles.selectAllRow,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border,
-                  },
-                ]}
-                activeOpacity={0.7}
-                onPress={() => session.toggleAllScanRows(scanRows.map((r) => r.id))}
-              >
-                <View
-                  style={[
-                    styles.checkbox,
-                    {
-                      backgroundColor: isAllScanRowsSelected ? colors.amber : 'transparent',
-                      borderColor: isAllScanRowsSelected ? colors.amber : colors.border,
-                    },
-                  ]}
-                >
-                  {isAllScanRowsSelected && <Ionicons name="checkmark" size={14} color="#0B0F14" />}
-                </View>
-                <Text style={[styles.selectAllText, { color: colors.textPrimary }]}>
-                  {isAllScanRowsSelected ? t('Deselect All Documents') : t('Select All Documents')}
-                </Text>
-                <Text style={[styles.countBadge, { color: colors.textMuted }]}>
-                  {selectedScanRows.length}/{scanRows.length}
-                </Text>
-              </TouchableOpacity>
-
-              {/* Document Checkbox Items */}
-              {scanRows.map((row) => {
-                const isSelected = session.selectedScanRowIds.includes(row.id);
+            <FlatList
+              data={groupedScanDocs}
+              keyExtractor={(item) => item.doc_no}
+              style={{ flex: 1 }}
+              contentContainerStyle={styles.scanListContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              initialNumToRender={10}
+              maxToRenderPerBatch={10}
+              windowSize={5}
+              removeClippedSubviews={true}
+              renderItem={({ item: docGroup }) => {
+                const isActiveDoc = activeScanDocNo === docGroup.doc_no;
+                const isOtherDocLocked = Boolean(activeScanDocNo && activeScanDocNo !== docGroup.doc_no);
+                const selectedCountInDoc = docGroup.rows.filter((r) =>
+                  session.selectedScanRowIds.includes(r.id)
+                ).length;
+                const isAllInDocSelected =
+                  docGroup.rows.length > 0 && selectedCountInDoc === docGroup.rows.length;
+                const hasMoreDepts = docGroup.rows.length > 2;
+                const isExpanded = Boolean(expandedDocNos[docGroup.doc_no]);
+                const visibleRows = hasMoreDepts && !isExpanded ? docGroup.rows.slice(0, 2) : docGroup.rows;
+                const hiddenCount = docGroup.rows.length - 2;
 
                 return (
-                  <TouchableOpacity
-                    key={row.id}
+                  <View
                     style={[
-                      styles.scanRowCard,
+                      styles.docGroupCard,
                       {
-                        backgroundColor: isSelected ? colors.amberMuted : colors.surface,
-                        borderColor: isSelected ? colors.amber : colors.border,
+                        backgroundColor: colors.surface,
+                        borderColor: isActiveDoc ? colors.amber : colors.border,
+                        opacity: isOtherDocLocked ? 0.45 : 1,
                       },
                     ]}
-                    activeOpacity={0.7}
-                    onPress={() => session.toggleScanRow(row.id)}
                   >
+                    {/* Document Header */}
                     <View
                       style={[
-                        styles.checkbox,
+                        styles.docGroupHeader,
                         {
-                          backgroundColor: isSelected ? colors.amber : 'transparent',
-                          borderColor: isSelected ? colors.amber : colors.border,
+                          backgroundColor: isActiveDoc ? colors.amberMuted : colors.surface2,
+                          borderBottomColor: colors.border,
                         },
                       ]}
                     >
-                      {isSelected && <Ionicons name="checkmark" size={14} color="#0B0F14" />}
+                      <View style={[styles.docIconBadge, { backgroundColor: colors.surface }]}>
+                        <Ionicons
+                          name="document-text-outline"
+                          size={16}
+                          color={isActiveDoc ? colors.amber : colors.textSecondary}
+                        />
+                      </View>
+                      <View style={styles.docGroupTitleWrap}>
+                        <Text style={[styles.docNoText, { color: colors.textPrimary }]}>{docGroup.doc_no}</Text>
+                        {docGroup.branch_name ? (
+                          <Text style={[styles.docOrgText, { color: colors.textMuted }]} numberOfLines={1}>
+                            {docGroup.branch_name}
+                          </Text>
+                        ) : null}
+                      </View>
+
+                      {isOtherDocLocked ? (
+                        <View style={[styles.lockedPill, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                          <Ionicons name="lock-closed-outline" size={12} color={colors.textMuted} />
+                          <Text style={[styles.lockedPillText, { color: colors.textMuted }]}>{t('Locked')}</Text>
+                        </View>
+                      ) : (
+                        <TouchableOpacity
+                          style={[
+                            styles.docSelectAllPill,
+                            {
+                              backgroundColor: isAllInDocSelected ? colors.amber : colors.surface,
+                              borderColor: isAllInDocSelected ? colors.amber : colors.border,
+                            },
+                          ]}
+                          activeOpacity={0.7}
+                          onPress={() => handleToggleDocAll(docGroup)}
+                        >
+                          <Text
+                            style={[
+                              styles.docSelectAllText,
+                              { color: isAllInDocSelected ? '#0B0F14' : colors.textPrimary },
+                            ]}
+                          >
+                            {isAllInDocSelected ? t('All') : t('Select All')} ({selectedCountInDoc}/{docGroup.rows.length})
+                          </Text>
+                        </TouchableOpacity>
+                      )}
                     </View>
 
-                    <View style={styles.scanRowContent}>
-                      <Text style={[styles.docNoText, { color: colors.textPrimary }]}>{row.doc_no}</Text>
-                      <Text style={[styles.deptText, { color: colors.textSecondary }]}>{row.department}</Text>
-                    </View>
-                    {row.organization_name ? (
-                      <Text style={[styles.orgText, { color: colors.textMuted }]}>{row.organization_name}</Text>
-                    ) : null}
-                  </TouchableOpacity>
+                    {/* Department Rows */}
+                    {visibleRows.map((row, idx) => {
+                      const isSelected = session.selectedScanRowIds.includes(row.id);
+
+                      return (
+                        <TouchableOpacity
+                          key={row.id}
+                          style={[
+                            styles.deptRowItem,
+                            idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+                            isSelected && { backgroundColor: `${colors.amber}12` },
+                          ]}
+                          activeOpacity={0.7}
+                          disabled={isOtherDocLocked}
+                          onPress={() => handleToggleScanRow(row)}
+                        >
+                          <View
+                            style={[
+                              styles.checkbox,
+                              {
+                                backgroundColor: isSelected ? colors.amber : 'transparent',
+                                borderColor: isSelected ? colors.amber : colors.border,
+                              },
+                            ]}
+                          >
+                            {isSelected && <Ionicons name="checkmark" size={14} color="#0B0F14" />}
+                          </View>
+                          <Text
+                            style={[
+                              styles.deptRowText,
+                              {
+                                color: isSelected ? colors.textPrimary : colors.textSecondary,
+                                fontWeight: isSelected ? '700' : '500',
+                              },
+                            ]}
+                          >
+                            {row.department}
+                          </Text>
+                          {isSelected && (
+                            <Ionicons name="checkmark-circle" size={16} color={colors.amber} />
+                          )}
+                        </TouchableOpacity>
+                      );
+                    })}
+
+                    {hasMoreDepts && (
+                      <TouchableOpacity
+                        style={[
+                          styles.showMoreBtn,
+                          {
+                            backgroundColor: colors.surface2,
+                            borderTopColor: colors.border,
+                          },
+                        ]}
+                        activeOpacity={0.7}
+                        onPress={() => toggleDocExpanded(docGroup.doc_no)}
+                      >
+                        <Text style={[styles.showMoreText, { color: colors.amber }]}>
+                          {isExpanded ? t('Show Less') : `${t('Show More')} (+${hiddenCount})`}
+                        </Text>
+                        <Ionicons
+                          name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                          size={14}
+                          color={colors.amber}
+                        />
+                      </TouchableOpacity>
+                    )}
+                  </View>
                 );
-              })}
-            </>
+              }}
+            />
           )}
 
           {selectedScanRows.length > 0 && (
-            <TouchableOpacity style={[styles.startScanBtn, { backgroundColor: colors.amber }]} onPress={handleStartScan}>
-              <Ionicons name="boat" size={18} color="#0B0F14" />
-              <Text style={styles.startScanBtnText}>
-                {t('Start Container Loading')} ({selectedScanRows.length})
-              </Text>
-            </TouchableOpacity>
+            <View
+              style={[
+                styles.stickyScanFooter,
+                {
+                  backgroundColor: colors.surface,
+                  borderTopColor: colors.border,
+                  paddingBottom: 8,
+                },
+              ]}
+            >
+              <TouchableOpacity style={[styles.startScanBtn, { backgroundColor: colors.amber }]} onPress={handleStartScan}>
+                <Ionicons name="boat" size={18} color="#0B0F14" />
+                <Text style={styles.startScanBtnText}>
+                  {t('Start Container Loading')} · {activeScanDocNo} ({selectedScanRows.length})
+                </Text>
+              </TouchableOpacity>
+            </View>
           )}
-        </ScrollView>
+        </View>
       )}
 
       {/* Sheets & Modals */}
@@ -440,66 +651,131 @@ const styles = StyleSheet.create({
   header: { borderBottomWidth: 1, paddingHorizontal: spacing.lg, paddingBottom: 12 },
   headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   backBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  backBtnText: { fontSize: 13, fontWeight: '600' },
+  backBtnText: { fontSize: 15, fontWeight: '600' },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
   liveDot: { width: 6, height: 6, borderRadius: 3 },
-  badgeText: { fontSize: 10, fontFamily: monoFont, fontWeight: '700' },
+  badgeText: { fontSize: 11, fontFamily: monoFont, fontWeight: '700' },
   title: { fontSize: 20, fontFamily: monoFont, fontWeight: '800' },
-  tabBar: { paddingHorizontal: spacing.lg, marginVertical: 12 },
-  tabTrack: { flexDirection: 'row', borderRadius: borderRadius.md, borderWidth: 1, padding: 4 },
-  tabBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 8, borderRadius: borderRadius.sm, gap: 6 },
-  tabBtnText: { fontSize: 13, fontFamily: monoFont, fontWeight: '700' },
-  scrollContent: { paddingHorizontal: spacing.lg, paddingBottom: 40 },
-  bannerBox: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: borderRadius.md, borderWidth: 1, gap: 10, marginBottom: 16 },
-  bannerIconWrap: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  bannerTitle: { fontSize: 13, fontFamily: monoFont, fontWeight: '800' },
-  bannerSub: { fontSize: 11, fontFamily: monoFont, marginTop: 2 },
-  successBox: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: borderRadius.md, borderWidth: 1, gap: 8, marginBottom: 16 },
-  successText: { fontSize: 12, fontFamily: monoFont, fontWeight: '700' },
-  card: { padding: 16, borderRadius: borderRadius.md, borderWidth: 1 },
-  cardTitle: { fontSize: 12, fontFamily: monoFont, fontWeight: '700', marginBottom: 8 },
-  selectInput: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: borderRadius.sm, borderWidth: 1, gap: 10 },
-  selectInputText: { flex: 1, fontSize: 13, fontFamily: monoFont },
-  primaryBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 20, paddingVertical: 14, borderRadius: borderRadius.md, gap: 8 },
+  tabBar: { paddingHorizontal: spacing.md, marginVertical: 7 },
+  tabTrack: { flexDirection: 'row', borderRadius: borderRadius.md, borderWidth: 1, padding: 3 },
+  tabBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 6, borderRadius: borderRadius.sm, gap: 6 },
+  tabBtnText: { fontSize: 15, fontFamily: monoFont, fontWeight: '700' },
+  scrollContent: { paddingHorizontal: spacing.md, paddingBottom: 16 },
+  scanListContent: { paddingHorizontal: spacing.md, paddingBottom: 10 },
+  scanHeaderControls: { paddingHorizontal: spacing.md },
+  bannerBox: { flexDirection: 'row', alignItems: 'center', padding: 9, borderRadius: borderRadius.md, borderWidth: 1, gap: 8, marginBottom: 10 },
+  bannerIconWrap: { width: 28, height: 28, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+  bannerTitle: { fontSize: 15, fontFamily: monoFont, fontWeight: '800' },
+  bannerSub: { fontSize: 13, fontFamily: monoFont, marginTop: 1 },
+  successBox: { flexDirection: 'row', alignItems: 'center', padding: 9, borderRadius: borderRadius.md, borderWidth: 1, gap: 8, marginBottom: 10 },
+  successText: { fontSize: 14, fontFamily: monoFont, fontWeight: '700' },
+  card: { padding: 12, borderRadius: borderRadius.md, borderWidth: 1 },
+  cardTitle: { fontSize: 14, fontFamily: monoFont, fontWeight: '700', marginBottom: 6 },
+  selectInput: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 9, borderRadius: borderRadius.sm, borderWidth: 1, gap: 8 },
+  selectInputText: { flex: 1, fontSize: 15, fontFamily: monoFont },
+  primaryBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 14, paddingVertical: 11, borderRadius: borderRadius.md, gap: 8 },
   btnDisabled: { opacity: 0.5 },
-  primaryBtnText: { fontSize: 14, fontFamily: monoFont, fontWeight: '800', color: '#0B0F14' },
-  searchBox: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, borderRadius: borderRadius.md, borderWidth: 1, gap: 8, marginBottom: 14 },
-  searchInput: { flex: 1, fontSize: 13, fontFamily: monoFont },
-  emptyState: { paddingVertical: 40, alignItems: 'center' },
-  emptyText: { fontSize: 12, fontFamily: monoFont, marginTop: 8 },
-  scanRowCard: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: borderRadius.md, borderWidth: 1, marginBottom: 10 },
-  scanRowContent: { flex: 1 },
-  docNoText: { fontSize: 14, fontFamily: monoFont, fontWeight: '800' },
-  deptText: { fontSize: 12, fontFamily: monoFont, marginTop: 2 },
-  orgText: { fontSize: 11, fontFamily: monoFont, marginLeft: 8 },
-  selectAllRow: {
+  primaryBtnText: { fontSize: 15, fontFamily: monoFont, fontWeight: '800', color: '#0B0F14' },
+  searchBox: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 9, paddingVertical: 0, height: 34, borderRadius: borderRadius.md, borderWidth: 1, gap: 6, marginBottom: 6 },
+  searchInput: { flex: 1, fontSize: 14, fontFamily: monoFont, paddingVertical: 0 },
+  emptyState: { paddingVertical: 24, alignItems: 'center' },
+  emptyText: { fontSize: 14, fontFamily: monoFont, marginTop: 8 },
+  activeDocBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
     borderRadius: borderRadius.md,
     borderWidth: 1,
-    marginBottom: 12,
+    marginBottom: 8,
+    gap: 8,
   },
-  selectAllText: {
-    flex: 1,
-    fontSize: 13,
-    fontFamily: monoFont,
-    fontWeight: '700',
+  activeDocBannerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  activeDocBannerTitle: { fontSize: 15, fontFamily: monoFont, fontWeight: '800' },
+  activeDocBannerSub: { fontSize: 13, fontFamily: monoFont, marginTop: 1 },
+  clearSelectionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: borderRadius.sm,
+    borderWidth: 1,
+    gap: 4,
   },
-  countBadge: {
-    fontSize: 11,
-    fontFamily: monoFont,
+  clearSelectionText: { fontSize: 13, fontFamily: monoFont, fontWeight: '700' },
+  docGroupCard: {
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    marginBottom: 6,
+    overflow: 'hidden',
   },
+  docGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderBottomWidth: 1,
+    gap: 8,
+  },
+  docIconBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  docGroupTitleWrap: { flex: 1 },
+  docNoText: { fontSize: 15, fontFamily: monoFont, fontWeight: '800' },
+  docOrgText: { fontSize: 13, fontFamily: monoFont, fontWeight: '700', marginTop: 1 },
+  docSelectAllPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: borderRadius.sm,
+    borderWidth: 1,
+  },
+  docSelectAllText: { fontSize: 13, fontFamily: monoFont, fontWeight: '700' },
+  lockedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: borderRadius.sm,
+    borderWidth: 1,
+    gap: 4,
+  },
+  lockedPillText: { fontSize: 13, fontFamily: monoFont, fontWeight: '600' },
+  deptRowItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  deptRowText: { flex: 1, fontSize: 15, fontFamily: monoFont },
+  showMoreBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 4,
+  },
+  showMoreText: { fontSize: 13.5, fontFamily: monoFont, fontWeight: '700' },
   checkbox: {
-    width: 20,
-    height: 20,
-    borderRadius: 5,
+    width: 18,
+    height: 18,
+    borderRadius: 4,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    marginRight: 10,
   },
-  startScanBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 14, borderRadius: borderRadius.md, gap: 8, marginTop: 16 },
-  startScanBtnText: { fontSize: 14, fontFamily: monoFont, fontWeight: '800', color: '#0B0F14' },
+  stickyScanFooter: {
+    borderTopWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingTop: 8,
+  },
+  startScanBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderRadius: borderRadius.md, gap: 8 },
+  startScanBtnText: { fontSize: 15, fontFamily: monoFont, fontWeight: '800', color: '#0B0F14' },
 });

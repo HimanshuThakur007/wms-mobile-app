@@ -47,7 +47,7 @@ export default function InventoryScreen() {
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: Math.max(insets.top, 16) }]}>
+    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: Math.max(insets.top, 16), paddingBottom: insets.bottom }]}>
       <AppHeader
         title={t('Inventory & Stock')}
         subtitle={t('Warehouse SKU tracking')}
@@ -184,7 +184,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '600',
     marginTop: 2,
@@ -209,7 +209,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '500',
   },
@@ -224,13 +224,13 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   countText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.6,
   },
   filterLink: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -252,7 +252,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.sm,
   },
   skuTagText: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -263,7 +263,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   badgeText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -285,12 +285,12 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   footerText: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '600',
   },
   qtyText: {
-    fontSize: 13,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '900',
   },

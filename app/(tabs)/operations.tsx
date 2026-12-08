@@ -13,8 +13,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../src/context/ThemeContext';
 import { useLanguage } from '../../src/context/LanguageContext';
-import { BrandLogo } from '../../src/components/common/BrandLogo';
-import { HeaderActions } from '../../src/components/common/HeaderActions';
+import { AppHeader } from '../../src/components/common/AppHeader';
 import { borderRadius, spacing } from '../../src/constants/theme';
 
 const monoFont = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
@@ -26,18 +25,13 @@ export default function OperationsScreen() {
   const { t } = useLanguage();
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: Math.max(insets.top, 16) }]}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <BrandLogo size={32} rounded />
-          <View>
-            <Text style={[styles.title, { color: colors.textPrimary }]}>{t('Floor Operations')}</Text>
-            <Text style={[styles.subtitle, { color: colors.textMuted }]}>{t('Packing, Logistics & Execution')}</Text>
-          </View>
-        </View>
-        <HeaderActions />
-      </View>
+    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <AppHeader
+        moduleTag={t('PACKING, LOGISTICS & EXECUTION')}
+        title={t('Floor Operations')}
+        showLogo
+        showActions
+      />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -224,8 +218,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingBottom: 10,
   },
   headerLeft: {
     flexDirection: 'row',
@@ -246,34 +240,34 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '600',
     marginTop: 2,
   },
   scrollContent: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: 36,
+    paddingHorizontal: spacing.md,
+    paddingBottom: 16,
   },
   sectionHeading: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '800',
     letterSpacing: 0.8,
-    marginBottom: spacing.sm,
-    marginTop: spacing.xs,
+    marginBottom: 6,
+    marginTop: 4,
   },
   categoryCard: {
     borderRadius: borderRadius.lg,
-    padding: spacing.md,
-    marginBottom: spacing.md,
+    padding: 11,
+    marginBottom: 10,
     borderWidth: 1,
   },
   categoryHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    marginBottom: spacing.sm + 2,
+    gap: 8,
+    marginBottom: 8,
   },
   iconBox: {
     width: 38,
@@ -287,7 +281,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   categorySub: {
-    fontSize: 12,
+    fontSize: 14,
     lineHeight: 16,
     marginTop: 1,
   },
@@ -297,7 +291,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.sm,
   },
   screenCountText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -316,11 +310,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   subActionTitle: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
   },
   subActionSub: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '600',
     marginTop: 1,
@@ -345,11 +339,11 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   modTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
   },
   modSubtitle: {
-    fontSize: 12,
+    fontSize: 14,
     lineHeight: 16,
   },
   countBadge: {
@@ -358,7 +352,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.sm,
   },
   countBadgeText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '800',
   },

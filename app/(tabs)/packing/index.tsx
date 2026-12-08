@@ -12,8 +12,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../../src/context/ThemeContext';
 import { useLanguage } from '../../../src/context/LanguageContext';
-import { BrandLogo } from '../../../src/components/common/BrandLogo';
-import { HeaderActions } from '../../../src/components/common/HeaderActions';
+import { AppHeader } from '../../../src/components/common/AppHeader';
 import { borderRadius, spacing } from '../../../src/constants/theme';
 
 const monoFont = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
@@ -25,35 +24,14 @@ export default function PackingModulesScreen() {
   const { t } = useLanguage();
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: Math.max(insets.top, 16) }]}>
-      {/* ── Header ──────────────────────────────────────── */}
-      <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <View style={styles.headerTop}>
-          <TouchableOpacity
-            style={styles.backBtn}
-            onPress={() => router.back()}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Ionicons name="chevron-back" size={18} color={colors.textSecondary} />
-            <Text style={[styles.backBtnText, { color: colors.textSecondary }]}>{t('Back')}</Text>
-          </TouchableOpacity>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <BrandLogo size={28} rounded />
-            <HeaderActions />
-          </View>
-        </View>
-
-        <View style={styles.titleSection}>
-          <View style={styles.badgeRow}>
-            <View style={[styles.dot, { backgroundColor: colors.primary }]} />
-            <Text style={[styles.badgeText, { color: colors.textSecondary }]}>{t('PACKING HUB')}</Text>
-          </View>
-          <Text style={[styles.title, { color: colors.textPrimary }]}>{t('Packing Modules')}</Text>
-          <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-            {t('Select workflow module to begin registration or SKU scanning')}
-          </Text>
-        </View>
-      </View>
+    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <AppHeader
+        showBack
+        moduleTag={t('PACKING HUB')}
+        title={t('Packing Modules')}
+        showLogo
+        showActions
+      />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -66,6 +44,8 @@ export default function PackingModulesScreen() {
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
+              borderLeftWidth: 3.5,
+              borderLeftColor: colors.primary,
             },
           ]}
           activeOpacity={0.8}
@@ -105,6 +85,8 @@ export default function PackingModulesScreen() {
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
+              borderLeftWidth: 3.5,
+              borderLeftColor: colors.amber,
             },
           ]}
           activeOpacity={0.8}
@@ -146,15 +128,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: 14,
+    paddingHorizontal: spacing.md,
+    paddingBottom: 10,
     borderBottomWidth: 1,
   },
   headerTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 6,
   },
   backBtn: {
     flexDirection: 'row',
@@ -162,7 +144,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   backBtnText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '600',
   },
   titleSection: {
@@ -180,7 +162,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   badgeText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '700',
     letterSpacing: 0.5,
@@ -190,25 +172,25 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: 14,
     marginTop: 2,
   },
   scrollContent: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: 40,
+    paddingHorizontal: spacing.md,
+    paddingTop: 10,
+    paddingBottom: 16,
   },
   moduleCard: {
-    borderRadius: borderRadius.xl,
-    padding: spacing.lg,
+    borderRadius: borderRadius.lg,
+    padding: 12,
     borderWidth: 1,
-    marginBottom: spacing.md,
+    marginBottom: 10,
   },
   cardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   iconWrap: {
     width: 44,
@@ -224,7 +206,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   cardTagText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -234,7 +216,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   cardDesc: {
-    fontSize: 12,
+    fontSize: 14,
     lineHeight: 17,
     marginBottom: 14,
   },
@@ -249,12 +231,12 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   metaVal: {
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   metaLabel: {
-    fontSize: 9,
+    fontSize: 10,
     fontFamily: monoFont,
     marginTop: 1,
   },

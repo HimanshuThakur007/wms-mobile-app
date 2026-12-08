@@ -1,20 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TextInput,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
-  ScrollView,
-  Alert,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth, CREDENTIALS_STORAGE_KEY } from '../../src/context/AuthContext';
 import { useTheme } from '../../src/context/ThemeContext';
 import { useLanguage } from '../../src/context/LanguageContext';
@@ -27,13 +28,12 @@ import { borderRadius, spacing } from '../../src/constants/theme';
 const REMEMBER_EMAIL_KEY = 'wms_remembered_email';
 const REMEMBER_PASS_KEY = 'wms_remembered_pass';
 const REMEMBER_TOGGLE_KEY = 'wms_remember_me_toggle';
-const monoFont = Platform.select({ ios: 'System', android: 'sans-serif', default: 'System' });
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { height } = useWindowDimensions();
-  const isCompact = height < 750;
+  const isCompact = height < 720;
   const { login, isLoading } = useAuth();
   const { colors, isDark } = useTheme();
   const { t } = useLanguage();
@@ -45,9 +45,19 @@ export default function LoginScreen() {
   const [errorMsg, setErrorMsg] = useState('');
   const [emailFocused, setEmailFocused] = useState(false);
   const [passFocused, setPassFocused] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  const emailRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const passRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     loadSavedCredentials();
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
   }, []);
 
   const loadSavedCredentials = async () => {
@@ -59,7 +69,6 @@ export default function LoginScreen() {
       }
       setRememberMe(true);
 
-      // Try loading from CREDENTIALS_STORAGE_KEY first
       const credsStr = await SafeStorage.getItem(CREDENTIALS_STORAGE_KEY);
       if (credsStr) {
         try {
@@ -69,8 +78,6 @@ export default function LoginScreen() {
           return;
         } catch (e) {}
       }
-
-      // Fallback to REMEMBER_EMAIL_KEY / REMEMBER_PASS_KEY
       const savedEmail = await SafeStorage.getItem(REMEMBER_EMAIL_KEY);
       const savedPass = await SafeStorage.getItem(REMEMBER_PASS_KEY);
       if (savedEmail) setEmail(savedEmail);
@@ -101,7 +108,6 @@ export default function LoginScreen() {
     setErrorMsg('');
     const trimmedEmail = email.trim();
     const trimmedPass = password.trim();
-
     if (!trimmedEmail) {
       setErrorMsg(t('Please enter your Operator / Employee ID or Email'));
       return;
@@ -110,7 +116,6 @@ export default function LoginScreen() {
       setErrorMsg(t('Please enter your password'));
       return;
     }
-
     try {
       const success = await login(trimmedEmail, trimmedPass, rememberMe);
       if (success) {
@@ -133,257 +138,426 @@ export default function LoginScreen() {
         setErrorMsg(t('Invalid User ID or Password. Please try again.'));
       }
     } catch (err: any) {
-      setErrorMsg(err?.message ? t(err.message, err.message) : t('Authentication error. Please check your connection.'));
+      setErrorMsg(
+        err?.message
+          ? t(err.message, err.message)
+          : t('Authentication error. Please check your connection.')
+      );
     }
   };
 
+  const bgGradient: [string, string, string] = isDark
+    ? ['#091513', '#0B0F14', '#0E141D']
+    : ['#E2F5EE', '#F1F5F9', '#E8EEF5'];
+
+  const ctaGradient: [string, string] = isDark
+    ? ['#00E59B', '#00A86B']
+    : ['#00A86B', '#007A50'];
+
+  const cardBg = isDark ? '#131B24' : '#FFFFFF';
+  const inputBg = isDark ? '#1A2431' : '#F4F7FA';
+  const subtleBorder = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
+  const accentSoft = isDark ? 'rgba(0,214,143,0.14)' : 'rgba(0,150,96,0.10)';
+  const accentBorder = isDark ? 'rgba(0,214,143,0.35)' : 'rgba(0,150,96,0.28)';
+
   return (
-    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: Math.max(insets.top, isCompact ? 6 : 16) }]}>
+    <LinearGradient colors={bgGradient} style={styles.root}>
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.flexOne}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <ScrollView
-          contentContainerStyle={[
-            styles.scrollContent,
-            isCompact && { paddingHorizontal: 14, paddingBottom: 14, justifyContent: 'center' },
+        <View
+          style={[
+            styles.screenContainer,
+            {
+              paddingTop: Math.max(insets.top, isCompact ? 8 : 14),
+              paddingBottom: Math.max(insets.bottom, isCompact ? 10 : 16),
+            },
           ]}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
         >
-          {/* Top Bar with LanguageToggle & ThemeToggle */}
-          <View style={[styles.topBar, isCompact && { marginBottom: 6, marginTop: 0 }]}>
-            <View style={styles.liveBadge}>
+          {/* ── TOP UTILITY BAR ── */}
+          <View style={styles.topBar}>
+            <View
+              style={[
+                styles.livePill,
+                { backgroundColor: accentSoft, borderColor: accentBorder },
+              ]}
+            >
               <View style={[styles.liveDot, { backgroundColor: colors.primary }]} />
-              <Text style={[styles.liveText, { color: colors.primary }]}>{t('TERMINAL ONLINE')}</Text>
+              <Text style={[styles.liveText, { color: colors.primary }]}>
+                {t('TERMINAL ONLINE')}
+              </Text>
             </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={styles.topControls}>
               <LanguageToggle />
               <ThemeToggle />
             </View>
           </View>
 
-          {/* Logo / Brand Header */}
-          <View style={[styles.brandSection, isCompact && { marginBottom: 8 }]}>
+          {/* ── HERO BRANDING (Hidden when keyboard is open so form + CTA stay visible) ── */}
+          {!keyboardOpen && (
+          <View style={[styles.heroSection, isCompact && { gap: 6 }]}>
             <View
               style={[
-                styles.iconWrap,
+                styles.logoGlowWrap,
                 {
-                  backgroundColor: colors.surface2,
-                  borderColor: colors.border,
+                  backgroundColor: accentSoft,
+                  borderColor: accentBorder,
+                  shadowColor: colors.primary,
                 },
-                isCompact && { width: 48, height: 48, marginBottom: 4, borderRadius: 12 },
+                isCompact && { width: 54, height: 54, borderRadius: 16 },
               ]}
             >
-              <BrandLogo size={isCompact ? 36 : 48} rounded />
+              <BrandLogo size={isCompact ? 38 : 46} rounded disableNavigation />
             </View>
-            <Text style={[styles.brandTitle, { color: colors.textPrimary }, isCompact && { fontSize: 17 }]}>
-              MARKET99 WMS
-            </Text>
-            <Text style={[styles.brandSubtitle, { color: colors.textSecondary }, isCompact && { fontSize: 10, marginTop: 1 }]}>
-              Warehouse Management System · v2.4.1
-            </Text>
-          </View>
 
-          {/* Form Card */}
+            <View style={styles.heroTextBlock}>
+              <View style={styles.heroTitleRow}>
+                <Text
+                  style={[
+                    styles.brandTitle,
+                    { color: colors.textPrimary },
+                    isCompact && { fontSize: 20 },
+                  ]}
+                >
+                  MARKET99
+                </Text>
+                <View style={[styles.wmsBadge, { backgroundColor: colors.primary }]}>
+                  <Text style={styles.wmsBadgeText}>WMS</Text>
+                </View>
+              </View>
+              <Text
+                style={[
+                  styles.brandSubtitle,
+                  { color: colors.textSecondary },
+                  isCompact && { fontSize: 13.5 },
+                ]}
+              >
+                {t('Enterprise Warehouse Terminal')} · v2.4.1
+              </Text>
+            </View>
+          </View>
+          )}
+
+          {/* ── SIGN-IN CARD ── */}
           <View
             style={[
               styles.card,
               {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
+                backgroundColor: cardBg,
+                borderColor: subtleBorder,
+                shadowColor: isDark ? '#000' : '#64748B',
               },
-              isCompact && { padding: 12, marginBottom: 8, borderRadius: 12 },
             ]}
           >
-            <View style={[styles.cardHeader, isCompact && { marginBottom: 8 }]}>
-              <Text style={[styles.cardTitle, { color: colors.textPrimary }, isCompact && { fontSize: 15 }]}>
-                {t('Sign In')}
-              </Text>
-              <Text style={[styles.cardSubtitle, { color: colors.textMuted }, isCompact && { fontSize: 11, marginTop: 1 }]}>
-                {t('Enter operator credentials for this terminal')}
-              </Text>
-            </View>
+            {/* Gradient Accent Top Strip */}
+            <LinearGradient
+              colors={[colors.primary, '#0EA5E9']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.cardAccentBar}
+            />
 
-            {/* Error Banner */}
-            {errorMsg ? (
-              <View
-                style={[
-                  styles.errorBox,
-                  {
-                    backgroundColor: colors.redMuted,
-                    borderColor: `${colors.red}40`,
-                  },
-                  isCompact && { padding: 8, marginBottom: 6 },
-                ]}
-              >
-                <Ionicons name="alert-circle" size={14} color={colors.red} />
-                <Text style={[styles.errorText, { color: colors.red }, isCompact && { fontSize: 11 }]}>{errorMsg}</Text>
-              </View>
-            ) : null}
-
-            {/* User ID / Email Input */}
-            <View style={[styles.inputGroup, isCompact && { marginBottom: 6 }]}>
-              <Text style={[styles.label, { color: colors.textSecondary }, isCompact && { fontSize: 12, marginBottom: 4 }]}>
-                {t('USER ID / EMAIL')} <Text style={{ color: colors.red }}>*</Text>
-              </Text>
-              <View
-                style={[
-                  styles.inputWrap,
-                  {
-                    backgroundColor: colors.surface3,
-                    borderColor: emailFocused ? colors.primary : colors.border,
-                  },
-                  isCompact && { height: 40, paddingHorizontal: 10, borderRadius: 8 },
-                ]}
-              >
-                <Ionicons
-                  name="person-outline"
-                  size={isCompact ? 14 : 16}
-                  color={emailFocused ? colors.primary : colors.textMuted}
-                />
-                <TextInput
-                  style={[styles.input, { color: colors.textPrimary }, isCompact && { fontSize: 12 }]}
-                  placeholder="e.g. USER201 or user@market99.com"
-                  placeholderTextColor={colors.textMuted}
-                  value={email}
-                  onChangeText={(tVal) => {
-                    setEmail(tVal);
-                    if (errorMsg) setErrorMsg('');
-                  }}
-                  onFocus={() => setEmailFocused(true)}
-                  onBlur={() => setEmailFocused(false)}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="email-address"
-                />
-              </View>
-            </View>
-
-            {/* Password Input */}
-            <View style={[styles.inputGroup, isCompact && { marginBottom: 6 }]}>
-              <Text style={[styles.label, { color: colors.textSecondary }, isCompact && { fontSize: 12, marginBottom: 4 }]}>
-                {t('PASSWORD')} <Text style={{ color: colors.red }}>*</Text>
-              </Text>
-              <View
-                style={[
-                  styles.inputWrap,
-                  {
-                    backgroundColor: colors.surface3,
-                    borderColor: passFocused ? colors.primary : colors.border,
-                  },
-                  isCompact && { height: 40, paddingHorizontal: 10, borderRadius: 8 },
-                ]}
-              >
-                <Ionicons
-                  name="lock-closed-outline"
-                  size={isCompact ? 14 : 16}
-                  color={passFocused ? colors.primary : colors.textMuted}
-                />
-                <TextInput
-                  style={[styles.input, { color: colors.textPrimary }, isCompact && { fontSize: 12 }]}
-                  placeholder={t('Enter terminal password')}
-                  placeholderTextColor={colors.textMuted}
-                  value={password}
-                  onChangeText={(tVal) => {
-                    setPassword(tVal);
-                    if (errorMsg) setErrorMsg('');
-                  }}
-                  onFocus={() => setPassFocused(true)}
-                  onBlur={() => setPassFocused(false)}
-                  secureTextEntry={!showPassword}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  onSubmitEditing={handleLogin}
-                />
-                <TouchableOpacity
-                  onPress={() => setShowPassword(!showPassword)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            <View style={[styles.cardBody, isCompact && { padding: 14, gap: 10 }]}>
+              {/* Card Header */}
+              <View style={styles.cardHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[
+                      styles.cardTitle,
+                      { color: colors.textPrimary },
+                      isCompact && { fontSize: 17 },
+                    ]}
+                  >
+                    {t('Operator Sign In')}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.cardSub,
+                      { color: colors.textMuted },
+                      isCompact && { fontSize: 13.5 },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {t('Enter operator credentials for this terminal')}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.shieldBadge,
+                    { backgroundColor: accentSoft, borderColor: accentBorder },
+                  ]}
                 >
-                  <Ionicons
-                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                    size={isCompact ? 16 : 18}
-                    color={colors.textMuted}
+                  <Ionicons name="shield-checkmark" size={18} color={colors.primary} />
+                </View>
+              </View>
+
+              {/* Error Banner */}
+              {errorMsg ? (
+                <View
+                  style={[
+                    styles.errorBox,
+                    {
+                      backgroundColor: colors.redMuted,
+                      borderColor: `${colors.red}45`,
+                    },
+                  ]}
+                >
+                  <Ionicons name="alert-circle" size={16} color={colors.red} />
+                  <Text style={[styles.errorText, { color: colors.red }]} numberOfLines={2}>
+                    {errorMsg}
+                  </Text>
+                </View>
+              ) : null}
+
+              {/* User ID / Email Field */}
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>
+                  {t('USER ID / EMAIL')} <Text style={{ color: colors.red }}>*</Text>
+                </Text>
+                <Pressable
+                  onPress={() => emailRef.current?.focus()}
+                  style={[
+                    styles.inputWrap,
+                    {
+                      backgroundColor: inputBg,
+                      borderColor: emailFocused ? colors.primary : subtleBorder,
+                    },
+                    emailFocused && {
+                      borderWidth: 1.5,
+                      shadowColor: colors.primary,
+                      shadowOpacity: 0.2,
+                      shadowRadius: 6,
+                      elevation: 3,
+                    },
+                    isCompact && { height: 42 },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.inputIconBox,
+                      {
+                        backgroundColor: emailFocused
+                          ? accentSoft
+                          : isDark
+                          ? 'rgba(255,255,255,0.04)'
+                          : 'rgba(15,23,42,0.04)',
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="person"
+                      size={15}
+                      color={emailFocused ? colors.primary : colors.textMuted}
+                    />
+                  </View>
+                  <TextInput
+                    ref={emailRef}
+                    style={[styles.input, { color: colors.textPrimary }]}
+                    placeholder={t('User ID or email')}
+                    placeholderTextColor={colors.textMuted}
+                    value={email}
+                    onChangeText={(v) => {
+                      setEmail(v);
+                      if (errorMsg) setErrorMsg('');
+                    }}
+                    onFocus={() => setEmailFocused(true)}
+                    onBlur={() => setEmailFocused(false)}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="email-address"
+                    returnKeyType="next"
+                    showSoftInputOnFocus={true}
+                    onSubmitEditing={() => passRef.current?.focus()}
                   />
-                </TouchableOpacity>
+                  {email.length > 0 && (
+                    <TouchableOpacity
+                      onPress={() => setEmail('')}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Ionicons name="close-circle" size={16} color={colors.textMuted} />
+                    </TouchableOpacity>
+                  )}
+                </Pressable>
               </View>
-            </View>
 
-            {/* Remember Me Toggle */}
-            <TouchableOpacity
-              style={[styles.rememberRow, isCompact && { marginVertical: 2 }]}
-              activeOpacity={0.7}
-              onPress={() => setRememberMe(!rememberMe)}
-            >
-              <View
-                style={[
-                  styles.checkbox,
-                  {
-                    backgroundColor: rememberMe ? colors.primary : 'transparent',
-                    borderColor: rememberMe ? colors.primary : colors.border,
-                  },
-                  isCompact && { width: 16, height: 16 },
-                ]}
+              {/* Password Field */}
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>
+                  {t('PASSWORD')} <Text style={{ color: colors.red }}>*</Text>
+                </Text>
+                <Pressable
+                  onPress={() => passRef.current?.focus()}
+                  style={[
+                    styles.inputWrap,
+                    {
+                      backgroundColor: inputBg,
+                      borderColor: passFocused ? colors.primary : subtleBorder,
+                    },
+                    passFocused && {
+                      borderWidth: 1.5,
+                      shadowColor: colors.primary,
+                      shadowOpacity: 0.2,
+                      shadowRadius: 6,
+                      elevation: 3,
+                    },
+                    isCompact && { height: 42 },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.inputIconBox,
+                      {
+                        backgroundColor: passFocused
+                          ? accentSoft
+                          : isDark
+                          ? 'rgba(255,255,255,0.04)'
+                          : 'rgba(15,23,42,0.04)',
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="lock-closed"
+                      size={15}
+                      color={passFocused ? colors.primary : colors.textMuted}
+                    />
+                  </View>
+                  <TextInput
+                    ref={passRef}
+                    style={[styles.input, { color: colors.textPrimary }]}
+                    placeholder={t('Terminal password')}
+                    placeholderTextColor={colors.textMuted}
+                    value={password}
+                    onChangeText={(v) => {
+                      setPassword(v);
+                      if (errorMsg) setErrorMsg('');
+                    }}
+                    onFocus={() => setPassFocused(true)}
+                    onBlur={() => setPassFocused(false)}
+                    secureTextEntry={!showPassword}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    showSoftInputOnFocus={true}
+                    onSubmitEditing={handleLogin}
+                    returnKeyType="done"
+                  />
+                  <TouchableOpacity
+                    onPress={() => setShowPassword(!showPassword)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons
+                      name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                      size={18}
+                      color={passFocused ? colors.primary : colors.textMuted}
+                    />
+                  </TouchableOpacity>
+                </Pressable>
+              </View>
+
+              {/* Remember Me */}
+              <TouchableOpacity
+                style={styles.rememberRow}
+                activeOpacity={0.7}
+                onPress={toggleRememberMe}
               >
-                {rememberMe && <Ionicons name="checkmark" size={isCompact ? 11 : 13} color="#0B0F14" />}
-              </View>
-              <Text style={[styles.rememberText, { color: colors.textSecondary }, isCompact && { fontSize: 11 }]}>
-                {t('Remember credentials on this terminal')}
-              </Text>
-            </TouchableOpacity>
+                <View
+                  style={[
+                    styles.checkbox,
+                    {
+                      backgroundColor: rememberMe ? colors.primary : 'transparent',
+                      borderColor: rememberMe ? colors.primary : colors.borderActive,
+                    },
+                  ]}
+                >
+                  {rememberMe && <Ionicons name="checkmark" size={12} color="#06120E" />}
+                </View>
+                <Text style={[styles.rememberText, { color: colors.textSecondary }]}>
+                  {t('Remember credentials on this terminal')}
+                </Text>
+              </TouchableOpacity>
 
-            {/* Submit Button */}
-            <TouchableOpacity
+              {/* Gradient Submit CTA */}
+              <TouchableOpacity
+                disabled={isLoading}
+                onPress={handleLogin}
+                activeOpacity={0.85}
+                style={[styles.submitShadow, { shadowColor: colors.primary }, isLoading && { opacity: 0.7 }]}
+              >
+                <LinearGradient
+                  colors={ctaGradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.submitBtn, isCompact && { height: 44 }]}
+                >
+                  {isLoading ? (
+                    <>
+                      <ActivityIndicator size="small" color="#06120E" />
+                      <Text style={styles.submitText}>{t('Authenticating...')}</Text>
+                    </>
+                  ) : (
+                    <>
+                      <Ionicons name="log-in-outline" size={19} color="#06120E" />
+                      <Text style={styles.submitText}>{t('Sign In to Terminal')}</Text>
+                      <View style={styles.submitArrow}>
+                        <Ionicons name="arrow-forward" size={13} color="#06120E" />
+                      </View>
+                    </>
+                  )}
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* ── BOTTOM TELEMETRY STRIP + SECURITY NOTE ── */}
+          <View style={styles.bottomSection}>
+            <View
               style={[
-                styles.submitBtn,
-                { backgroundColor: colors.primary },
-                isCompact && { paddingVertical: 10, marginTop: 6, borderRadius: 8 },
-                isLoading && { opacity: 0.6 },
+                styles.telemetryBar,
+                { backgroundColor: cardBg, borderColor: subtleBorder },
               ]}
-              disabled={isLoading}
-              onPress={handleLogin}
-              activeOpacity={0.85}
             >
-              {isLoading ? (
-                <ActivityIndicator size="small" color="#0B0F14" />
-              ) : (
-                <>
-                  <Ionicons name="log-in-outline" size={isCompact ? 16 : 18} color="#0B0F14" />
-                  <Text style={[styles.submitBtnText, isCompact && { fontSize: 13 }]}>{t('Sign In to Terminal')}</Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
+              <View style={styles.telemetryItem}>
+                <View style={[styles.telemetryDot, { backgroundColor: colors.primary }]} />
+                <Text style={[styles.telemetryLabel, { color: colors.textMuted }]}>
+                  {t('FACILITY')}
+                </Text>
+                <Text style={[styles.telemetryVal, { color: colors.textPrimary }]}>
+                  {t('WH-01 MAIN')}
+                </Text>
+              </View>
 
-          {/* System Status Strip */}
-          <View
-            style={[
-              styles.statusStrip,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-              },
-              isCompact && { paddingVertical: 6, borderRadius: 8 },
-            ]}
-          >
-            <View style={styles.statusItem}>
-              <Text style={[styles.statusVal, { color: colors.primary }, isCompact && { fontSize: 8 }]}>{t('FACILITY')}</Text>
-              <Text style={[styles.statusLabel, { color: colors.textPrimary }, isCompact && { fontSize: 10 }]}>{t('WH-01 MAIN')}</Text>
+              <View style={[styles.telemetrySep, { backgroundColor: subtleBorder }]} />
+
+              <View style={styles.telemetryItem}>
+                <View style={[styles.telemetryDot, { backgroundColor: colors.amber }]} />
+                <Text style={[styles.telemetryLabel, { color: colors.textMuted }]}>
+                  {t('GATEWAY')}
+                </Text>
+                <Text style={[styles.telemetryVal, { color: colors.textPrimary }]}>
+                  10.12.0.1
+                </Text>
+              </View>
+
+              <View style={[styles.telemetrySep, { backgroundColor: subtleBorder }]} />
+
+              <View style={styles.telemetryItem}>
+                <View style={[styles.telemetryDot, { backgroundColor: colors.violet }]} />
+                <Text style={[styles.telemetryLabel, { color: colors.textMuted }]}>
+                  {t('MODE')}
+                </Text>
+                <Text style={[styles.telemetryVal, { color: colors.textPrimary }]}>
+                  {t('LASER/SYNC')}
+                </Text>
+              </View>
             </View>
-            <View style={[styles.statusDivider, { backgroundColor: colors.border }, isCompact && { height: 18 }]} />
-            <View style={styles.statusItem}>
-              <Text style={[styles.statusVal, { color: colors.amber }, isCompact && { fontSize: 8 }]}>{t('GATEWAY')}</Text>
-              <Text style={[styles.statusLabel, { color: colors.textPrimary }, isCompact && { fontSize: 10 }]}>10.12.0.1</Text>
-            </View>
-            <View style={[styles.statusDivider, { backgroundColor: colors.border }, isCompact && { height: 18 }]} />
-            <View style={styles.statusItem}>
-              <Text style={[styles.statusVal, { color: colors.violet }, isCompact && { fontSize: 8 }]}>{t('MODE')}</Text>
-              <Text style={[styles.statusLabel, { color: colors.textPrimary }, isCompact && { fontSize: 10 }]}>{t('LASER / SYNC')}</Text>
-            </View>
+
+            <Text style={[styles.footerNote, { color: colors.textMuted }]}>
+              {t('Secure access · Authorized personnel only')}
+            </Text>
           </View>
-        </ScrollView>
+        </View>
       </KeyboardAvoidingView>
-    </View>
+    </LinearGradient>
   );
 }
 
@@ -391,173 +565,276 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  scrollContent: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: 36,
+  flexOne: {
+    flex: 1,
   },
+  screenContainer: {
+    flex: 1,
+    paddingHorizontal: spacing.md,
+    justifyContent: 'space-between',
+  },
+
+  /* Top Utility Bar */
   topBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.lg,
-    marginTop: spacing.sm,
   },
-  liveBadge: {
+  livePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   liveText: {
-    fontSize: 11,
-    fontFamily: monoFont,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+    fontSize: 11.5,
+    fontWeight: '700',
+    letterSpacing: 0.6,
   },
-  brandSection: {
+  topControls: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: spacing.xl,
+    gap: 8,
   },
-  iconWrap: {
+
+  /* Hero Branding */
+  heroSection: {
+    alignItems: 'center',
+    gap: 8,
+  },
+  logoGlowWrap: {
     width: 64,
     height: 64,
-    borderRadius: borderRadius.xl,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  heroTextBlock: {
+    alignItems: 'center',
+    gap: 3,
+  },
+  heroTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  brandTitle: {
+    fontSize: 23,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  wmsBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  wmsBadgeText: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: '#06120E',
+    letterSpacing: 0.8,
+  },
+  brandSubtitle: {
+    fontSize: 14.5,
+    fontWeight: '500',
+    letterSpacing: 0.2,
+  },
+
+  /* Sign-In Card */
+  card: {
+    borderRadius: 20,
+    borderWidth: 1,
+    overflow: 'hidden',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.22,
+    shadowRadius: 18,
+    elevation: 8,
+  },
+  cardAccentBar: {
+    height: 3.5,
+    width: '100%',
+  },
+  cardBody: {
+    padding: 18,
+    gap: 12,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  cardTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  cardSub: {
+    fontSize: 14,
+    marginTop: 2,
+  },
+  shieldBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.md,
   },
-  brandTitle: {
-    fontSize: 24,
-    fontFamily: monoFont,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  brandSubtitle: {
-    fontSize: 12,
-    fontFamily: monoFont,
-    marginTop: 4,
-  },
-  card: {
-    borderRadius: borderRadius.xl,
-    padding: spacing.xl,
-    borderWidth: 1,
-    marginBottom: spacing.lg,
-  },
-  cardHeader: {
-    marginBottom: spacing.lg,
-  },
-  cardTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-  },
-  cardSubtitle: {
-    fontSize: 13,
-    marginTop: 3,
-    lineHeight: 18,
-  },
+
+  /* Error Banner */
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: spacing.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderRadius: borderRadius.md,
     borderWidth: 1,
     gap: 8,
-    marginBottom: spacing.md,
   },
   errorText: {
-    fontSize: 13,
-    fontFamily: monoFont,
+    fontSize: 14,
     fontWeight: '600',
     flex: 1,
   },
-  inputGroup: {
-    marginBottom: spacing.md,
+
+  /* Form Fields */
+  fieldGroup: {
+    gap: 5,
   },
-  label: {
-    fontSize: 14,
-    fontFamily: monoFont,
-    fontWeight: '800',
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '700',
     letterSpacing: 0.6,
-    marginBottom: 6,
   },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: borderRadius.lg,
-    borderWidth: 1.5,
-    paddingHorizontal: spacing.md,
-    height: 50,
-    gap: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    height: 46,
+    gap: 9,
+  },
+  inputIconBox: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   input: {
     flex: 1,
-    fontSize: 14,
-    fontFamily: monoFont,
+    height: '100%',
+    paddingVertical: 0,
+    fontSize: 15,
     fontWeight: '500',
   },
+
+  /* Remember Me */
   rememberRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    marginVertical: spacing.sm,
+    gap: 9,
+    paddingVertical: 2,
   },
   checkbox: {
     width: 18,
     height: 18,
-    borderRadius: 4,
+    borderRadius: 5,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
   rememberText: {
-    fontSize: 13,
+    fontSize: 14.5,
     fontWeight: '500',
+    flex: 1,
+  },
+
+  /* Submit CTA */
+  submitShadow: {
+    borderRadius: 13,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 6,
+    marginTop: 2,
   },
   submitBtn: {
+    height: 48,
+    borderRadius: 13,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 14,
-    borderRadius: borderRadius.lg,
     gap: 8,
-    marginTop: spacing.md,
   },
-  submitBtnText: {
+  submitText: {
     fontSize: 15,
-    fontFamily: monoFont,
     fontWeight: '800',
-    color: '#0B0F14',
+    color: '#06120E',
+    letterSpacing: 0.2,
   },
-  statusStrip: {
+  submitArrow: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(0,0,0,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  /* Bottom Telemetry */
+  bottomSection: {
+    gap: 6,
+  },
+  telemetryBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    borderRadius: borderRadius.lg,
-    paddingVertical: 12,
+    borderRadius: 12,
     borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
   },
-  statusItem: {
+  telemetryItem: {
     alignItems: 'center',
+    gap: 1,
   },
-  statusVal: {
-    fontSize: 11,
-    fontFamily: monoFont,
-    fontWeight: '800',
-    letterSpacing: 0.6,
+  telemetryDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    marginBottom: 1,
   },
-  statusLabel: {
-    fontSize: 12,
-    fontFamily: monoFont,
-    fontWeight: '800',
-    marginTop: 2,
+  telemetryLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
   },
-  statusDivider: {
+  telemetryVal: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  telemetrySep: {
     width: 1,
     height: 24,
+  },
+  footerNote: {
+    fontSize: 11.5,
+    textAlign: 'center',
+    fontWeight: '500',
   },
 });

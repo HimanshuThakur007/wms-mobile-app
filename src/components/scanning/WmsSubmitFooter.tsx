@@ -9,6 +9,7 @@ interface WmsSubmitFooterProps {
   scannedCount: number;
   packedQty: number;
   submitting: boolean;
+  pendingCount?: number;
   onMarkPendingZero: () => void;
   onSubmit: () => void;
 }
@@ -17,11 +18,15 @@ export const WmsSubmitFooter: React.FC<WmsSubmitFooterProps> = ({
   scannedCount,
   packedQty,
   submitting,
+  pendingCount = 0,
   onMarkPendingZero,
   onSubmit,
 }) => {
   const { colors } = useTheme();
   const { t } = useLanguage();
+
+  const hasPending = pendingCount > 0;
+  const canSubmit = !hasPending && scannedCount > 0 && !submitting;
 
   return (
     <View style={[styles.submitFooter, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
@@ -30,8 +35,24 @@ export const WmsSubmitFooter: React.FC<WmsSubmitFooterProps> = ({
           {scannedCount} {t('lines')} · {packedQty} {t('packed')}
         </Text>
         <View style={styles.readyBadge}>
-          <View style={[styles.readyDot, { backgroundColor: colors.primary }]} />
-          <Text style={[styles.readyText, { color: colors.primary }]}>{t('Ready')}</Text>
+          <View
+            style={[
+              styles.readyDot,
+              { backgroundColor: hasPending ? colors.amber : canSubmit ? colors.primary : colors.textMuted },
+            ]}
+          />
+          <Text
+            style={[
+              styles.readyText,
+              { color: hasPending ? colors.amber : canSubmit ? colors.primary : colors.textMuted },
+            ]}
+          >
+            {hasPending
+              ? `${pendingCount} ${t('Pending')}`
+              : canSubmit
+              ? t('Ready to Submit')
+              : t('Waiting for Scans')}
+          </Text>
         </View>
       </View>
 
@@ -41,39 +62,72 @@ export const WmsSubmitFooter: React.FC<WmsSubmitFooterProps> = ({
           style={[
             styles.markZeroBtn,
             {
-              backgroundColor: colors.amberMuted,
-              borderColor: colors.amber,
+              backgroundColor: hasPending ? colors.amberMuted : colors.surface2,
+              borderColor: hasPending ? colors.amber : colors.border,
+              opacity: hasPending ? 1 : 0.45,
             },
           ]}
           activeOpacity={0.8}
+          disabled={!hasPending || submitting}
           onPress={onMarkPendingZero}
         >
-          <Ionicons name="alert-circle-outline" size={16} color={colors.amber} />
-          <Text style={[styles.markZeroBtnText, { color: colors.amber }]}>
-            {t('Mark Pending 0')}
+          <Ionicons
+            name="alert-circle-outline"
+            size={16}
+            color={hasPending ? colors.amber : colors.textMuted}
+          />
+          <Text
+            style={[
+              styles.markZeroBtnText,
+              { color: hasPending ? colors.amber : colors.textMuted },
+            ]}
+          >
+            {hasPending ? `${t('Mark Pending 0')} (${pendingCount})` : t('Mark Pending 0')}
           </Text>
         </TouchableOpacity>
 
-        {/* Submit Packing List Button */}
+        {/* Submit Packing List Button - Kept disabled if there are any pending items */}
         <TouchableOpacity
           style={[
             styles.submitBtn,
-            { backgroundColor: colors.primary, opacity: submitting ? 0.7 : 1, flex: 1 },
+            canSubmit
+              ? { backgroundColor: colors.primary, opacity: 1, flex: 1 }
+              : { backgroundColor: colors.surface3, opacity: 0.45, flex: 1 },
           ]}
           activeOpacity={0.85}
-          disabled={submitting}
+          disabled={!canSubmit}
           onPress={onSubmit}
         >
           {submitting ? (
             <ActivityIndicator size="small" color="#0B0F14" />
           ) : (
             <>
-              <Ionicons name="checkmark-done-circle" size={18} color="#0B0F14" />
-              <Text style={styles.submitBtnText}>{t('Submit Packing List')}</Text>
+              <Ionicons
+                name="checkmark-done-circle"
+                size={18}
+                color={canSubmit ? '#0B0F14' : colors.textMuted}
+              />
+              <Text
+                style={[
+                  styles.submitBtnText,
+                  { color: canSubmit ? '#0B0F14' : colors.textMuted },
+                ]}
+              >
+                {t('Submit Packing List')}
+              </Text>
             </>
           )}
         </TouchableOpacity>
       </View>
+
+      {hasPending && (
+        <View style={styles.pendingHintRow}>
+          <Ionicons name="information-circle-outline" size={13} color={colors.amber} />
+          <Text style={[styles.pendingHintText, { color: colors.amber }]}>
+            {t('Cannot submit with pending items. Mark pending as 0 or scan all items first.')}
+          </Text>
+        </View>
+      )}
     </View>
   );
 };
@@ -81,17 +135,18 @@ export const WmsSubmitFooter: React.FC<WmsSubmitFooterProps> = ({
 const styles = StyleSheet.create({
   submitFooter: {
     borderTopWidth: 1,
-    padding: spacing.md,
-    marginTop: spacing.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginTop: 6,
   },
   submitMetaRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 6,
   },
   submitMetaText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
   },
   readyBadge: {
@@ -105,7 +160,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   readyText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -113,14 +168,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: borderRadius.lg,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: borderRadius.md,
     borderWidth: 1,
-    gap: 6,
+    gap: 5,
   },
   markZeroBtnText: {
-    fontSize: 12,
+    fontSize: 14,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -128,14 +183,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
-    borderRadius: borderRadius.lg,
-    gap: 8,
+    paddingVertical: 9,
+    borderRadius: borderRadius.md,
+    gap: 6,
   },
   submitBtnText: {
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: monoFont,
     fontWeight: '800',
     color: '#0B0F14',
+  },
+  pendingHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    paddingHorizontal: 2,
+  },
+  pendingHintText: {
+    fontSize: 13,
+    fontFamily: monoFont,
+    fontWeight: '600',
+    flex: 1,
   },
 });

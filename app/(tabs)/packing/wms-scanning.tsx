@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useCallback } from 'react';
-import { View, StyleSheet, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import React, { useEffect, useRef, useCallback, useMemo } from 'react';
+import { View, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../../src/context/AuthContext';
@@ -7,6 +7,7 @@ import { useTheme } from '../../../src/context/ThemeContext';
 import { useLanguage } from '../../../src/context/LanguageContext';
 import { CancelItemModal } from '../../../src/components/scanning/modals/CancelItemModal';
 import { EditQtyModal } from '../../../src/components/scanning/modals/EditQtyModal';
+import { EditBoxModal } from '../../../src/components/scanning/modals/EditBoxModal';
 import { DuplicateItemModal } from '../../../src/components/scanning/modals/DuplicateItemModal';
 import { HardwareScanInputCard } from '../../../src/components/scanning/HardwareScanInputCard';
 import { ScanStatsGrid } from '../../../src/components/scanning/ScanStatsGrid';
@@ -15,6 +16,7 @@ import { WmsScannedItemsTable } from '../../../src/components/scanning/WmsScanne
 import { WmsSubmitFooter } from '../../../src/components/scanning/WmsSubmitFooter';
 import { ScanReportModal } from '../../../src/components/scanning/modals/ScanReportModal';
 import { PendingItemsModal } from '../../../src/components/scanning/modals/PendingItemsModal';
+import { ApiLoadingOverlay } from '../../../src/components/common/ApiLoadingOverlay';
 import { useHardwareScanner } from '../../../src/hooks/useHardwareScanner';
 import { useWmsScanningSession } from '../../../src/hooks/useWmsScanningSession';
 import { getStatusBadge } from '../../../src/utils/scanHelpers';
@@ -29,6 +31,7 @@ export default function WmsScanningScreen() {
 
   const documentNumber = String(params.document_number || '');
   const organizationName = String(params.organization_name || 'Organization');
+  const branchName = String(params.branch_name || '').trim();
   const departmentsParam = String(params.departments || '');
   const userId = params.user_id ? Number(params.user_id) : (user?.id ? Number(user.id) : 1);
 
@@ -74,6 +77,19 @@ export default function WmsScanningScreen() {
     return () => clearTimeout(timer);
   }, [session.currentBox, scanner.inputRef]);
 
+  const currentBoxScannedCount = useMemo(() => {
+    const targetBox = session.getFormattedBoxNoStr(session.currentBox);
+    let count = 0;
+    for (let i = 0; i < session.allScannedItems.length; i++) {
+      const it = session.allScannedItems[i];
+      if (it.itemstatus === 'cancelled') continue;
+      if (session.formatItemBoxNoStr(it.box_no) === targetBox) {
+        count++;
+      }
+    }
+    return count;
+  }, [session.allScannedItems, session.currentBox, session.getFormattedBoxNoStr, session.formatItemBoxNoStr]);
+
   const progressPct =
     session.summary.requested_qty > 0
       ? Math.min(100, Math.round((session.summary.packed_qty / session.summary.requested_qty) * 100))
@@ -82,7 +98,7 @@ export default function WmsScanningScreen() {
       : 0;
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+    <View style={[styles.root, { backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -90,8 +106,9 @@ export default function WmsScanningScreen() {
         {/* Sticky Header */}
         <WmsScanningHeader
           documentNumber={documentNumber}
+          branchName={branchName}
           departments={departments}
-          scannedCount={session.allScannedItems.filter((i) => i.itemstatus !== 'cancelled').length}
+          scannedCount={currentBoxScannedCount}
           packedQty={session.summary.packed_qty}
           requestedQty={session.summary.requested_qty}
           totalItems={session.summary.total_items}
@@ -103,69 +120,68 @@ export default function WmsScanningScreen() {
           onNextBox={() => session.setCurrentBox(session.currentBox + 1)}
         />
 
-        <ScrollView
+        <WmsScannedItemsTable
+          allScannedItems={session.allScannedItems}
+          showAllCartItems={session.showAllCartItems}
+          loading={session.loading}
+          revisedItemIds={session.revisedItemIds}
+          skuStatsMap={session.skuStatsMap}
+          formatItemBoxNo={session.formatItemBoxNoStr}
+          getStatusBadge={getStatusBadgeHelper}
+          onToggleShowAllCartItems={() => session.setShowAllCartItems(!session.showAllCartItems)}
+          onReload={session.loadInitialSessionAndPicklist}
+          onOpenCancelModal={session.openCancelModal}
+          onOpenEditQtyModal={session.openEditQtyModal}
+          onOpenEditBoxModal={session.openEditBoxModal}
           contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          {/* Hardware Scanner Input Card */}
-          <HardwareScanInputCard
-            inputRef={scanner.inputRef}
-            itemCode={scanner.itemCode}
-            inputFocused={scanner.inputFocused}
-            scanning={scanner.scanning}
-            accentColor={colors.primary}
-            title={t('Hardware Scanner')}
-            subtitle={`${t('Box')} ${session.getFormattedBoxNoStr(session.currentBox)} · ${scanner.inputFocused ? t('Ready for laser barcode scan') : t('Tap to focus scanner')}`}
-            onChangeText={scanner.handleTextChange}
-            onSubmitEditing={() => {
-              const code = scanner.barcodeBufferRef.current || scanner.itemCode;
-              if (code.trim()) {
-                scanner.processBarcodeInternal(code);
-              }
-            }}
-            onFocus={() => scanner.setInputFocused(true)}
-            onBlur={() => {
-              scanner.setInputFocused(false);
-              if (!session.isAnyModalOpen) {
-                setTimeout(() => scanner.inputRef.current?.focus(), 60);
-              }
-            }}
-          />
+          listHeaderComponent={
+            <HardwareScanInputCard
+              inputRef={scanner.inputRef}
+              itemCode={scanner.itemCode}
+              inputFocused={scanner.inputFocused}
+              scanning={scanner.scanning}
+              accentColor={colors.primary}
+              title={t('Hardware Scanner')}
+              subtitle={`${t('Box')} ${session.getFormattedBoxNoStr(session.currentBox)} · ${scanner.inputFocused ? t('Ready for laser barcode scan') : t('Tap to focus scanner')}`}
+              onChangeText={scanner.handleTextChange}
+              onSubmitEditing={() => {
+                const code = scanner.barcodeBufferRef.current || scanner.itemCode;
+                if (code.trim()) {
+                  scanner.processBarcodeInternal(code);
+                }
+              }}
+              onFocus={() => scanner.setInputFocused(true)}
+              onBlur={() => {
+                scanner.setInputFocused(false);
+                if (!session.isAnyModalOpen) {
+                  setTimeout(() => scanner.inputRef.current?.focus(), 60);
+                }
+              }}
+            />
+          }
+          listFooterComponent={
+            <>
+              {/* Statistics Grid */}
+              <ScanStatsGrid
+                summary={session.summary}
+                onFilterSelect={(filter) => {
+                  session.setReportFilter(filter);
+                  session.setReportModalVisible(true);
+                }}
+              />
 
-          {/* Scanned Manifest Table */}
-          <WmsScannedItemsTable
-            allScannedItems={session.allScannedItems}
-            showAllCartItems={session.showAllCartItems}
-            loading={session.loading}
-            revisedItemIds={session.revisedItemIds}
-            skuStatsMap={session.skuStatsMap}
-            formatItemBoxNo={session.formatItemBoxNoStr}
-            getStatusBadge={getStatusBadgeHelper}
-            onToggleShowAllCartItems={() => session.setShowAllCartItems(!session.showAllCartItems)}
-            onReload={session.loadInitialSessionAndPicklist}
-            onOpenCancelModal={session.openCancelModal}
-            onOpenEditQtyModal={session.openEditQtyModal}
-          />
-
-          {/* Statistics Grid */}
-          <ScanStatsGrid
-            summary={session.summary}
-            onFilterSelect={(filter) => {
-              session.setReportFilter(filter);
-              session.setReportModalVisible(true);
-            }}
-          />
-
-          {/* Submit Footer (Included inside ScrollView at the end of scroll content) */}
-          <WmsSubmitFooter
-            scannedCount={session.allScannedItems.filter((i) => i.itemstatus !== 'cancelled').length}
-            packedQty={session.summary.packed_qty}
-            submitting={session.submitting}
-            onMarkPendingZero={session.handleOpenPendingCheck}
-            onSubmit={session.handleOpenPendingCheck}
-          />
-        </ScrollView>
+              {/* Submit Footer */}
+              <WmsSubmitFooter
+                scannedCount={session.allScannedItems.filter((i) => i.itemstatus !== 'cancelled').length}
+                packedQty={session.summary.packed_qty}
+                submitting={session.submitting}
+                pendingCount={session.summary.pending_items}
+                onMarkPendingZero={session.handleOpenPendingCheck}
+                onSubmit={session.executeSubmitScan}
+              />
+            </>
+          }
+        />
       </KeyboardAvoidingView>
 
       {/* MODALS */}
@@ -187,6 +203,19 @@ export default function WmsScanningScreen() {
         onConfirm={session.handleUpdatePackedQty}
       />
 
+      <EditBoxModal
+        visible={session.editBoxVisible}
+        itemCode={session.editBoxItem?.itemcode}
+        currentFormattedBoxNo={
+          session.editBoxItem ? session.formatItemBoxNoStr(session.editBoxItem.box_no) : undefined
+        }
+        value={session.editBoxValue}
+        formatPreview={session.getFormattedBoxNoStr}
+        onValueChange={session.setEditBoxValue}
+        onClose={() => session.setEditBoxVisible(false)}
+        onConfirm={session.handleUpdateBoxNo}
+      />
+
       <DuplicateItemModal
         visible={session.duplicateVisible}
         item={session.duplicateItem}
@@ -204,15 +233,17 @@ export default function WmsScanningScreen() {
         visible={session.pendingModalVisible}
         markingPending={session.submitting}
         pendingCountDisplay={session.pendingCountDisplay}
+        pendingItems={session.pendingItemsList}
         markingProgressText={session.submitting ? t('Submitting...') : ''}
         onClose={() => session.setPendingModalVisible(false)}
-        onConfirmMarkZeroAndSubmit={session.executeSubmitScan}
+        onConfirmMarkZero={session.handleMarkPendingAsZero}
       />
 
       <ScanReportModal
         visible={session.reportModalVisible}
         reportFilter={session.reportFilter}
         cleanDoc={session.cleanDoc}
+        departments={departments}
         summary={session.summary}
         reportItems={session.reportItems}
         revisedItemIds={session.revisedItemIds}
@@ -220,7 +251,22 @@ export default function WmsScanningScreen() {
         formatItemBoxNo={session.formatItemBoxNoStr}
         getStatusBadge={getStatusBadgeHelper}
         onFilterChange={session.setReportFilter}
+        onEditItem={(item) => {
+          session.setReportModalVisible(false);
+          session.openEditQtyModal(item);
+        }}
+        onEditBox={(item) => {
+          session.setReportModalVisible(false);
+          session.openEditBoxModal(item);
+        }}
         onClose={() => session.setReportModalVisible(false)}
+      />
+
+      {/* Global API Loading Overlay */}
+      <ApiLoadingOverlay
+        visible={session.isApiLoading || session.submitting}
+        message={session.submitting ? t('Submitting Package Batch...', 'Submitting Package Batch...') : session.apiLoadingText}
+        subtext={session.submitting ? t('Saving scanned items to WMS server...', 'Saving scanned items to WMS server...') : undefined}
       />
     </View>
   );
@@ -231,6 +277,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: 40,
+    paddingBottom: 16,
   },
 });

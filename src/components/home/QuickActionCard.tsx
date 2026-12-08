@@ -10,7 +10,7 @@ interface QuickActionCardProps {
   onPress: () => void;
 }
 
-export const QuickActionCard: React.FC<QuickActionCardProps> = ({ item, onPress }) => {
+export const QuickActionCard: React.FC<QuickActionCardProps> = React.memo(({ item, onPress }) => {
   const { colors } = useTheme();
 
   return (
@@ -39,7 +39,7 @@ export const QuickActionCard: React.FC<QuickActionCardProps> = ({ item, onPress 
       </Text>
     </TouchableOpacity>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {
@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     color: '#FFFFFF',
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '800',
   },
   title: {
@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
     marginBottom: 3,
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: 14,
     lineHeight: 16,
   },
 });

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ScanItem, DuplicateEntry } from '../types';
 import {
@@ -22,8 +22,11 @@ import {
   calculateScanSummary,
   calculateSkuStatsMap,
   getReportItems,
+  getMaxBoxNumber,
+  parseBoxNumber,
 } from '../utils/scanHelpers';
 import { useLanguage } from '../context/LanguageContext';
+import { speakQuantityInHindi } from '../utils/hindiSpeech';
 
 interface UseWmsScanningSessionOptions {
   documentNumber: string;
@@ -49,6 +52,8 @@ export function useWmsScanningSession({
 
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [isApiLoading, setIsApiLoading] = useState(false);
+  const [apiLoadingText, setApiLoadingText] = useState('');
   const [showAllCartItems, setShowAllCartItems] = useState(false);
 
   // Modals
@@ -60,6 +65,12 @@ export function useWmsScanningSession({
   const [editQtyId, setEditQtyId] = useState<number | null>(null);
   const [editQtyItem, setEditQtyItem] = useState<ScanItem | null>(null);
   const [editQtyValue, setEditQtyValue] = useState('');
+
+  // Edit Box No. Modal
+  const [editBoxVisible, setEditBoxVisible] = useState(false);
+  const [editBoxId, setEditBoxId] = useState<number | null>(null);
+  const [editBoxItem, setEditBoxItem] = useState<ScanItem | null>(null);
+  const [editBoxValue, setEditBoxValue] = useState('');
   const [revisedItemIds, setRevisedItemIds] = useState<Set<number>>(new Set());
 
   const [duplicateVisible, setDuplicateVisible] = useState(false);
@@ -123,9 +134,7 @@ export function useWmsScanningSession({
       const savedSession = await loadInProgressScannedItems(documentNumber);
       if (savedSession && Array.isArray(savedSession.items) && savedSession.items.length > 0) {
         setAllScannedItems(savedSession.items);
-        if (savedSession.currentBox && Number(savedSession.currentBox) >= 1) {
-          setCurrentBox(Number(savedSession.currentBox));
-        }
+        setCurrentBox(getMaxBoxNumber(savedSession.items, savedSession.currentBox));
         const revisedIds = new Set<number>();
         savedSession.items.forEach((it) => {
           if (it.itemstatus === 'revised' && it.id) {
@@ -148,26 +157,66 @@ export function useWmsScanningSession({
     loadInitialSessionAndPicklist();
   }, [loadInitialSessionAndPicklist]);
 
+  const latestCartRef = useRef({ items: allScannedItems, box: currentBox, doc: documentNumber });
+  latestCartRef.current = { items: allScannedItems, box: currentBox, doc: documentNumber };
+
   useEffect(() => {
     if (isRestoringSessionRef.current) return;
-    if (documentNumber) {
+    if (!documentNumber) return;
+
+    const timer = setTimeout(() => {
       saveInProgressScannedItems(documentNumber, allScannedItems, currentBox);
-    }
+    }, 150);
+
+    return () => clearTimeout(timer);
   }, [allScannedItems, currentBox, documentNumber]);
 
-  const summary = useMemo(
-    () => calculateScanSummary(allScannedItems, picklistItems),
-    [allScannedItems, picklistItems]
-  );
+  useEffect(() => {
+    const flushPendingSave = () => {
+      if (isRestoringSessionRef.current) return;
+      const { doc, items, box } = latestCartRef.current;
+      if (!doc) return;
+      saveInProgressScannedItems(doc, items, box);
+    };
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        flushPendingSave();
+      }
+    });
+
+    return () => {
+      sub.remove();
+      flushPendingSave();
+    };
+  }, []);
+
+  const scopedPicklistItems = useMemo(() => {
+    if (!departments || departments.length === 0) return picklistItems;
+    const allowed = new Set(departments.map((d) => d.trim().toLowerCase()).filter(Boolean));
+    if (allowed.size === 0) return picklistItems;
+    return picklistItems.filter((pi) => {
+      const dept = String(pi.department || '').trim().toLowerCase();
+      return allowed.has(dept);
+    });
+  }, [picklistItems, departments]);
 
   const skuStatsMap = useMemo(
     () => calculateSkuStatsMap(allScannedItems),
     [allScannedItems]
   );
 
+  const summary = useMemo(
+    () => calculateScanSummary(allScannedItems, scopedPicklistItems, revisedItemIds, skuStatsMap),
+    [allScannedItems, scopedPicklistItems, revisedItemIds, skuStatsMap]
+  );
+
   const reportItems = useMemo(
-    () => getReportItems(allScannedItems, picklistItems, reportFilter, revisedItemIds, skuStatsMap),
-    [allScannedItems, picklistItems, reportFilter, revisedItemIds, skuStatsMap]
+    () =>
+      reportModalVisible
+        ? getReportItems(allScannedItems, scopedPicklistItems, reportFilter, revisedItemIds, skuStatsMap)
+        : [],
+    [reportModalVisible, allScannedItems, scopedPicklistItems, reportFilter, revisedItemIds, skuStatsMap]
   );
 
   const handleProcessBarcode = useCallback(
@@ -197,22 +246,34 @@ export function useWmsScanningSession({
           organization_name: organizationName,
         };
       } else {
-        const findRes = await findItem(documentNumber, trimmedCode);
-        if (!findRes || findRes.status !== true) {
-          Alert.alert(
-            t('Item Not Found'),
-            isHindi
-              ? `दस्तावेज़ ${documentNumber} के लिए आइटम '${trimmedCode}' नहीं मिला।`
-              : findRes?.message || `Item '${trimmedCode}' not found for document ${documentNumber}.`
-          );
-          return;
+        setIsApiLoading(true);
+        setApiLoadingText(t('Validating Barcode...', 'Validating Barcode...'));
+        try {
+          const findRes = await findItem(documentNumber, trimmedCode);
+          if (!findRes || findRes.status !== true) {
+            Alert.alert(
+              t('Item Not Found'),
+              isHindi
+                ? `दस्तावेज़ ${documentNumber} के लिए आइटम '${trimmedCode}' नहीं मिला।`
+                : findRes?.message || `Item '${trimmedCode}' not found for document ${documentNumber}.`
+            );
+            return;
+          }
+          item = findRes.data;
+        } finally {
+          setIsApiLoading(false);
         }
-        item = findRes.data;
       }
 
       const department = item.department || (departments[0] || 'Packing');
       const boxNo = getFormattedBoxNoStr(currentBox);
       const requestedQty = Number(item.requested_quantity || item.qty || 1);
+      const initialPackedQty =
+        item.packedqty !== undefined && item.packedqty !== null
+          ? Number(item.packedqty)
+          : item.packed_qty !== undefined && item.packed_qty !== null
+          ? Number(item.packed_qty)
+          : requestedQty;
       const targetItemCode = item.item || item.itemcode || trimmedCode;
       const matchKeys = new Set(
         [
@@ -269,7 +330,7 @@ export function useWmsScanningSession({
         organization_name: item.organization_name || organizationName,
         itemcode: targetItemCode,
         box_no: boxNo,
-        packedqty: requestedQty,
+        packedqty: initialPackedQty,
         requested_quantity: requestedQty,
         department,
         remarks: '',
@@ -280,6 +341,7 @@ export function useWmsScanningSession({
       };
 
       setAllScannedItems((prev) => [newItem, ...prev]);
+      speakQuantityInHindi(initialPackedQty);
     },
     [
       picklistItems,
@@ -323,6 +385,7 @@ export function useWmsScanningSession({
 
     setRevisedItemIds((prev) => new Set(prev).add(newRow.id));
     setAllScannedItems((prev) => [newRow, ...prev]);
+    speakQuantityInHindi(qty);
 
     setDuplicateVisible(false);
     setDuplicateItem(null);
@@ -376,12 +439,43 @@ export function useWmsScanningSession({
           : it
       )
     );
+    speakQuantityInHindi(qty);
 
     setEditQtyVisible(false);
     setEditQtyItem(null);
     setEditQtyId(null);
     setEditQtyValue('');
   }, [editQtyId, editQtyValue]);
+
+  const openEditBoxModal = useCallback((item: ScanItem) => {
+    setEditBoxItem(item);
+    setEditBoxId(item.id);
+    setEditBoxValue(String(parseBoxNumber(item.box_no)));
+    setEditBoxVisible(true);
+  }, []);
+
+  const handleUpdateBoxNo = useCallback(() => {
+    if (!editBoxId) return;
+    const boxNum = parseInt(editBoxValue, 10);
+    if (isNaN(boxNum) || boxNum < 1) {
+      Alert.alert('Invalid Box No.', 'Please enter a valid box number (minimum 1).');
+      return;
+    }
+
+    const formattedBox = getFormattedBoxNoStr(boxNum);
+    const currentTargetId = editBoxId;
+
+    setAllScannedItems((prev) =>
+      prev.map((it) =>
+        it.id === currentTargetId ? { ...it, box_no: formattedBox } : it
+      )
+    );
+
+    setEditBoxVisible(false);
+    setEditBoxItem(null);
+    setEditBoxId(null);
+    setEditBoxValue('');
+  }, [editBoxId, editBoxValue, getFormattedBoxNoStr]);
 
   const saveAllCartItemsToServer = useCallback(
     async (itemsToSave: ScanItem[]) => {
@@ -415,6 +509,26 @@ export function useWmsScanningSession({
   );
 
   const executeSubmitScan = useCallback(async () => {
+    // Safety guard: if there are pending items, prevent submit
+    const activeScannedCodes = new Set(
+      allScannedItems
+        .filter((it) => it.itemstatus !== 'cancelled')
+        .map((it) => String(it.itemcode || '').trim().toLowerCase())
+    );
+    const remainingPending = scopedPicklistItems.filter(
+      (pi) => !activeScannedCodes.has(String(pi.itemcode || '').trim().toLowerCase())
+    );
+
+    if (remainingPending.length > 0) {
+      Alert.alert(
+        t('Pending Items Found'),
+        isHindi
+          ? `सबमिट करने से पहले कृपया सभी ${remainingPending.length} पेंडिंग आइटम को स्कैन करें या 'Mark Pending 0' दबाएं।`
+          : `Please scan all ${remainingPending.length} pending items or mark them as 0 before submitting.`
+      );
+      return;
+    }
+
     try {
       setSubmitting(true);
       await saveAllCartItemsToServer(allScannedItems);
@@ -457,9 +571,9 @@ export function useWmsScanningSession({
     } finally {
       setSubmitting(false);
     }
-  }, [saveAllCartItemsToServer, allScannedItems, departments, documentNumber, t, router]);
+  }, [saveAllCartItemsToServer, allScannedItems, scopedPicklistItems, departments, documentNumber, t, isHindi, router]);
 
-  const handleOpenPendingCheck = useCallback(async () => {
+  const handleOpenPendingCheck = useCallback(() => {
     try {
       const activeScannedCodes = new Set(
         allScannedItems
@@ -467,7 +581,7 @@ export function useWmsScanningSession({
           .map((it) => String(it.itemcode || '').trim().toLowerCase())
       );
 
-      const remainingPending = picklistItems.filter(
+      const remainingPending = scopedPicklistItems.filter(
         (pi) => !activeScannedCodes.has(String(pi.itemcode || '').trim().toLowerCase())
       );
 
@@ -476,16 +590,87 @@ export function useWmsScanningSession({
         setPendingCountDisplay(remainingPending.length);
         setPendingModalVisible(true);
       } else {
-        await executeSubmitScan();
+        Alert.alert(t('No Pending Items'), t('There are no pending items to mark.'));
       }
     } catch (err) {
       console.log('Error checking pending items:', err);
-      await executeSubmitScan();
     }
-  }, [allScannedItems, picklistItems, executeSubmitScan]);
+  }, [allScannedItems, scopedPicklistItems, t]);
+
+  const handleMarkPendingAsZero = useCallback(() => {
+    const activeScannedCodes = new Set(
+      allScannedItems
+        .filter((it) => it.itemstatus !== 'cancelled')
+        .map((it) => String(it.itemcode || '').trim().toLowerCase())
+    );
+
+    const remainingPending = scopedPicklistItems.filter(
+      (pi) => !activeScannedCodes.has(String(pi.itemcode || '').trim().toLowerCase())
+    );
+
+    if (remainingPending.length === 0) {
+      setPendingModalVisible(false);
+      Alert.alert(t('No Pending Items'), t('There are no pending items to mark as 0.'));
+      return;
+    }
+
+    const boxNo = getFormattedBoxNoStr(currentBox);
+    const newItems: ScanItem[] = [];
+    const newRevisedIds = new Set(revisedItemIds);
+    const now = new Date().toISOString();
+
+    remainingPending.forEach((pi, index) => {
+      const itemId = Date.now() + index;
+      const targetItemCode = pi.itemcode || pi.item || '';
+      const reqQty = Number(pi.qty ?? pi.requested_quantity ?? 1);
+      const dept = pi.department || (departments[0] || 'Packing');
+
+      newRevisedIds.add(itemId);
+      newItems.push({
+        id: itemId,
+        userid: userId,
+        doc_no: documentNumber,
+        organization_name: pi.organization_name || organizationName,
+        itemcode: targetItemCode,
+        box_no: boxNo,
+        packedqty: 0,
+        requested_quantity: reqQty,
+        department: dept,
+        remarks: 'Marked 0 as pending',
+        itemstatus: 'revised',
+        scanned_on: now,
+        inv_status: '',
+        submitted_on: null,
+      });
+    });
+
+    setRevisedItemIds(newRevisedIds);
+    setAllScannedItems((prev) => [...newItems, ...prev]);
+    setPendingModalVisible(false);
+
+    // Note: Added to cart with pkd qty 0 and NOT saved to server ("dont save it")
+    Alert.alert(
+      t('Items Added to Cart'),
+      isHindi
+        ? `${newItems.length} पेंडिंग आइटम 0 मात्रा के साथ कार्ट में जोड़े गए।`
+        : `Added ${newItems.length} pending items to cart with packed qty 0.`
+    );
+  }, [
+    allScannedItems,
+    scopedPicklistItems,
+    getFormattedBoxNoStr,
+    currentBox,
+    revisedItemIds,
+    departments,
+    userId,
+    documentNumber,
+    organizationName,
+    t,
+    isHindi,
+  ]);
 
   const isAnyModalOpen =
-    duplicateVisible || editQtyVisible || cancelModalVisible || pendingModalVisible || reportModalVisible;
+    duplicateVisible || editQtyVisible || editBoxVisible || cancelModalVisible || pendingModalVisible || reportModalVisible;
 
   return {
     cleanDoc,
@@ -496,6 +681,8 @@ export function useWmsScanningSession({
     picklistItems,
     loading,
     submitting,
+    isApiLoading,
+    apiLoadingText,
     showAllCartItems,
     setShowAllCartItems,
     summary,
@@ -521,6 +708,14 @@ export function useWmsScanningSession({
     openEditQtyModal,
     handleUpdatePackedQty,
 
+    editBoxVisible,
+    setEditBoxVisible,
+    editBoxItem,
+    editBoxValue,
+    setEditBoxValue,
+    openEditBoxModal,
+    handleUpdateBoxNo,
+
     duplicateVisible,
     setDuplicateVisible,
     duplicateItem,
@@ -534,6 +729,7 @@ export function useWmsScanningSession({
     pendingItemsList,
     pendingCountDisplay,
     handleOpenPendingCheck,
+    handleMarkPendingAsZero,
     executeSubmitScan,
 
     reportModalVisible,

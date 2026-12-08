@@ -174,7 +174,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
   },
   textSm: {
-    fontSize: 13,
+    fontSize: 15,
   },
   textLg: {
     fontSize: 17,

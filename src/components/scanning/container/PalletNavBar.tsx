@@ -109,11 +109,11 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   progressText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
   },
   progressPctText: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -159,7 +159,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   boxPillText: {
-    fontSize: 11,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '800',
   },
