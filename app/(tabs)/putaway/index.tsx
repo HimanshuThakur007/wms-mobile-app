@@ -21,6 +21,8 @@ import { useLanguage } from '../../../src/context/LanguageContext';
 import { AppHeader } from '../../../src/components/common/AppHeader';
 import { GrnSelectSheet, GrnDocumentItem } from '../../../src/components/common/GrnSelectSheet';
 import { DataSyncModal } from '../../../src/components/common/DataSyncModal';
+import { SavedReportsModal } from '../../../src/components/scanning/modals/SavedReportsModal';
+import { loadSavedScanReports } from '../../../src/services/savedReportsStorage';
 import { ApiLoadingOverlay } from '../../../src/components/common/ApiLoadingOverlay';
 import {
   getPutawayUserAssignments,
@@ -38,6 +40,14 @@ export default function PutawayRegistrationScreen() {
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const { t } = useLanguage();
   const { user } = useAuth();
+  const [savedReportsVisible, setSavedReportsVisible] = useState(false);
+  const [savedReportCount, setSavedReportCount] = useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadSavedScanReports('putaway').then((list) => setSavedReportCount(list.length));
+    }, [])
+  );
 
   const [loading, setLoading] = useState(false);
   const [startingPutaway, setStartingPutaway] = useState(false);
@@ -361,6 +371,45 @@ export default function PutawayRegistrationScreen() {
           </View>
         </View>
 
+        <TouchableOpacity
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 12,
+            paddingHorizontal: 12,
+            paddingVertical: 9,
+            borderRadius: borderRadius.md,
+            borderWidth: 1,
+            backgroundColor: colors.violetMuted,
+            borderColor: `${colors.violet}40`,
+          }}
+          activeOpacity={0.75}
+          onPress={() => setSavedReportsVisible(true)}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name="document-text-outline" size={16} color={colors.violet} />
+            <Text style={{ fontSize: 12, fontFamily: monoFont, fontWeight: '800', color: colors.violet }}>
+              {t('Saved Scan Report', 'Saved Scan Report')}
+            </Text>
+          </View>
+          <View
+            style={{
+              minWidth: 22,
+              height: 20,
+              paddingHorizontal: 6,
+              borderRadius: 10,
+              backgroundColor: colors.violet,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text style={{ fontSize: 11, fontFamily: monoFont, fontWeight: '800', color: '#FFFFFF' }}>
+              {savedReportCount}
+            </Text>
+          </View>
+        </TouchableOpacity>
+
         {/* ── Main Form Card ───────────────────────────────────── */}
         <View
           style={[
@@ -662,6 +711,13 @@ export default function PutawayRegistrationScreen() {
         visible={startingPutaway || loading}
         message={startingPutaway ? (statusMessage || t('Preparing Putaway...')) : t('Loading GRN Assignments...')}
         subtext={t('Communicating with WMS Server...', 'Communicating with WMS Server...')}
+      />
+
+      <SavedReportsModal
+        visible={savedReportsVisible}
+        module="putaway"
+        onClose={() => setSavedReportsVisible(false)}
+        onReportsChanged={setSavedReportCount}
       />
     </View>
   );

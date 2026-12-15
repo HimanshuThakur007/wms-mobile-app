@@ -16,12 +16,14 @@ import {
   loadInProgressScannedItems,
   clearInProgressScannedItems,
 } from '../services/localScanningCache';
+import { saveModuleScanReport } from '../services/savedReportsStorage';
 import {
   getFormattedBoxNo,
   formatItemBoxNo,
   calculateScanSummary,
   calculateSkuStatsMap,
   getReportItems,
+  getPendingPicklistItems,
   getMaxBoxNumber,
   parseBoxNumber,
 } from '../utils/scanHelpers';
@@ -122,7 +124,7 @@ export function useWmsScanningSession({
 
       let picklist = await loadScanningDataFromStorage(documentNumber);
       if (!picklist || picklist.length === 0) {
-        const fetched = await fetchAndCacheScanningData(documentNumber);
+        const fetched = await fetchAndCacheScanningData(documentNumber, 'wms', departments);
         if (fetched && Array.isArray(fetched.items)) {
           picklist = fetched.items;
         }
@@ -166,7 +168,7 @@ export function useWmsScanningSession({
 
     const timer = setTimeout(() => {
       saveInProgressScannedItems(documentNumber, allScannedItems, currentBox);
-    }, 150);
+    }, 600);
 
     return () => clearTimeout(timer);
   }, [allScannedItems, currentBox, documentNumber]);
@@ -510,14 +512,7 @@ export function useWmsScanningSession({
 
   const executeSubmitScan = useCallback(async () => {
     // Safety guard: if there are pending items, prevent submit
-    const activeScannedCodes = new Set(
-      allScannedItems
-        .filter((it) => it.itemstatus !== 'cancelled')
-        .map((it) => String(it.itemcode || '').trim().toLowerCase())
-    );
-    const remainingPending = scopedPicklistItems.filter(
-      (pi) => !activeScannedCodes.has(String(pi.itemcode || '').trim().toLowerCase())
-    );
+    const remainingPending = getPendingPicklistItems(allScannedItems, scopedPicklistItems);
 
     if (remainingPending.length > 0) {
       Alert.alert(
@@ -546,6 +541,29 @@ export function useWmsScanningSession({
 
       const res = await submitScan(documentNumber, deptsToSubmit);
       if (res?.status === true) {
+        const activeRows = allScannedItems.filter((it) => it.itemstatus !== 'cancelled');
+        await saveModuleScanReport({
+          module: 'packing',
+          docNumber: documentNumber,
+          departments: deptsToSubmit,
+          serverMessage: res?.message,
+          totalLines: activeRows.length,
+          totalSavedUnits: activeRows.reduce((sum, it) => sum + Number(it.packedqty || 0), 0),
+          totalRequestedUnits: scopedPicklistItems.reduce(
+            (sum, it) => sum + (Number(it.requested_quantity ?? it.qty ?? 0) || 0),
+            0
+          ),
+          items: allScannedItems.map((it) => ({
+            id: it.id,
+            itemcode: it.itemcode,
+            itemname: (it as any).itemname || (it as any).description,
+            locationLabel: formatItemBoxNoStr(it.box_no),
+            requestedQty: Number(it.requested_quantity ?? (it as any).qty ?? 1) || 1,
+            savedQty: Number(it.packedqty ?? (it as any).packed_qty ?? 0),
+            department: it.department,
+            itemstatus: it.itemstatus || 'scanned',
+          })),
+        });
         await clearInProgressScannedItems(documentNumber);
         setPendingModalVisible(false);
         Alert.alert(
@@ -575,15 +593,7 @@ export function useWmsScanningSession({
 
   const handleOpenPendingCheck = useCallback(() => {
     try {
-      const activeScannedCodes = new Set(
-        allScannedItems
-          .filter((it) => it.itemstatus !== 'cancelled')
-          .map((it) => String(it.itemcode || '').trim().toLowerCase())
-      );
-
-      const remainingPending = scopedPicklistItems.filter(
-        (pi) => !activeScannedCodes.has(String(pi.itemcode || '').trim().toLowerCase())
-      );
+      const remainingPending = getPendingPicklistItems(allScannedItems, scopedPicklistItems);
 
       if (remainingPending.length > 0) {
         setPendingItemsList(remainingPending);
@@ -598,15 +608,7 @@ export function useWmsScanningSession({
   }, [allScannedItems, scopedPicklistItems, t]);
 
   const handleMarkPendingAsZero = useCallback(() => {
-    const activeScannedCodes = new Set(
-      allScannedItems
-        .filter((it) => it.itemstatus !== 'cancelled')
-        .map((it) => String(it.itemcode || '').trim().toLowerCase())
-    );
-
-    const remainingPending = scopedPicklistItems.filter(
-      (pi) => !activeScannedCodes.has(String(pi.itemcode || '').trim().toLowerCase())
-    );
+    const remainingPending = getPendingPicklistItems(allScannedItems, scopedPicklistItems);
 
     if (remainingPending.length === 0) {
       setPendingModalVisible(false);

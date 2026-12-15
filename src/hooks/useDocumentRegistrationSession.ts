@@ -70,7 +70,7 @@ export function useDocumentRegistrationSession({
     try {
       setLoading(true);
       const [docsData, regsData] = await Promise.all([
-        getDocuments(apiScope),
+        getDocuments(apiScope, userId),
         getUserRegistrations(userId, apiScope),
       ]);
       setDocuments(docsData);
@@ -95,12 +95,32 @@ export function useDocumentRegistrationSession({
 
   const availableDepts = useMemo(() => {
     if (!selectedDoc) return [];
-    if (Array.isArray(selectedDoc.departments)) return selectedDoc.departments;
-    if (typeof selectedDoc.departments === 'string' && (selectedDoc.departments as string).length > 0) {
-      return (selectedDoc.departments as string).split(',').map((d: string) => d.trim()).filter(Boolean);
+    let resolved: string[] = [];
+    if (Array.isArray(selectedDoc.departments)) {
+      resolved = selectedDoc.departments;
+    } else if (typeof selectedDoc.departments === 'string' && (selectedDoc.departments as string).length > 0) {
+      resolved = (selectedDoc.departments as string).split(',').map((d: string) => d.trim()).filter(Boolean);
+    } else {
+      resolved = fallbackDepts;
     }
-    return fallbackDepts;
-  }, [selectedDoc, fallbackDepts]);
+
+    console.log(
+      `[Registration][${apiScope || 'packing'}] Select Department List Data:`,
+      JSON.stringify(
+        {
+          doc_no: selectedDoc.doc_no,
+          rawType: typeof selectedDoc.departments,
+          isArray: Array.isArray(selectedDoc.departments),
+          rawDepartments: selectedDoc.departments,
+          availableDepts: resolved,
+        },
+        null,
+        2
+      )
+    );
+
+    return resolved;
+  }, [selectedDoc, fallbackDepts, apiScope]);
 
   const handleSelectDoc = useCallback((doc: DocumentType) => {
     setSelectedDoc(doc);
@@ -170,7 +190,7 @@ export function useDocumentRegistrationSession({
         setSelectedDepts([]);
 
         // Auto trigger background data sync for smooth offline scanning
-        startDataSync(docNo);
+        startDataSync(docNo, selectedDepts);
         loadData();
       } else {
         Alert.alert('Registration Failed', res?.message || 'Could not register document.');
@@ -183,7 +203,7 @@ export function useDocumentRegistrationSession({
     }
   }, [selectedDoc, selectedDepts, userId, userName, loadData]);
 
-  const startDataSync = useCallback((docNo: string) => {
+  const startDataSync = useCallback((docNo: string, depts?: string[]) => {
     return new Promise<void>((resolve) => {
       if (!docNo) {
         resolve();
@@ -201,7 +221,7 @@ export function useDocumentRegistrationSession({
           setSyncProgress(30);
           setSyncStatusText(`Downloading lines & barcode lookup tables...`);
 
-          const result = await syncDocumentScanningData(docNo, undefined, apiScope);
+          const result = await syncDocumentScanningData(docNo, undefined, apiScope, depts);
           setSyncProgress(85);
 
           if (result.success) {
@@ -211,7 +231,7 @@ export function useDocumentRegistrationSession({
             setSyncComplete(true);
           } else {
             setSyncStatusText(`Caching fallback data...`);
-            const fallback = await fetchAndCacheScanningData(docNo, apiScope);
+            const fallback = await fetchAndCacheScanningData(docNo, apiScope, depts);
             const count = fallback?.items?.length || 0;
             setSyncItemCount(count);
             setSyncProgress(100);

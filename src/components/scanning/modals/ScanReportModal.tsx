@@ -123,7 +123,6 @@ const ReportItemCard: React.FC<ReportItemCardProps> = React.memo(({
               { color: colors.textPrimary },
               isCancelled && [styles.rowTextCancelled, { color: colors.textMuted }],
             ]}
-            numberOfLines={1}
           >
             {item.itemcode}
           </Text>
@@ -135,14 +134,14 @@ const ReportItemCard: React.FC<ReportItemCardProps> = React.memo(({
             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             style={[styles.boxTag, { backgroundColor: colors.primaryMuted }]}
           >
-            <Text style={[styles.boxTagText, { color: colors.primary }]} numberOfLines={1}>
+            <Text style={[styles.boxTagText, { color: colors.primary }]}>
               {formatItemBoxNo(item.box_no)}
             </Text>
             <Ionicons name="pencil" size={9} color={colors.primary} />
           </TouchableOpacity>
         ) : (
           <View style={[styles.boxTag, { backgroundColor: isPending ? colors.surface3 : colors.primaryMuted }]}>
-            <Text style={[styles.boxTagText, { color: isPending ? colors.textMuted : colors.primary }]} numberOfLines={1}>
+            <Text style={[styles.boxTagText, { color: isPending ? colors.textMuted : colors.primary }]}>
               {isPending ? '—' : formatItemBoxNo(item.box_no)}
             </Text>
           </View>

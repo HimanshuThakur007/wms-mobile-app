@@ -19,7 +19,6 @@ export default function TabLayout() {
       <Tabs.Screen name="index" options={{ title: 'Dashboard' }} />
       <Tabs.Screen name="inventory" options={{ title: 'Inventory' }} />
       <Tabs.Screen name="operations" options={{ title: 'Operations' }} />
-      <Tabs.Screen name="settings" options={{ title: 'Settings' }} />
       <Tabs.Screen name="packing" options={{ title: 'Packing' }} />
       <Tabs.Screen name="putaway" options={{ title: 'Put Away' }} />
     </Tabs>

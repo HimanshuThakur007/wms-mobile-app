@@ -22,6 +22,8 @@ import { DocumentSelectSheet } from '../../../src/components/common/DocumentSele
 import { DepartmentSelectSheet } from '../../../src/components/common/DepartmentSelectSheet';
 import { DataSyncModal } from '../../../src/components/common/DataSyncModal';
 import { ApiLoadingOverlay } from '../../../src/components/common/ApiLoadingOverlay';
+import { SavedReportsModal } from '../../../src/components/scanning/modals/SavedReportsModal';
+import { loadSavedScanReports } from '../../../src/services/savedReportsStorage';
 import { syncDocumentScanningData } from '../../../src/services/localScanningCache';
 import { useDocumentRegistrationSession } from '../../../src/hooks/useDocumentRegistrationSession';
 import { borderRadius, spacing, monoFont } from '../../../src/constants/theme';
@@ -33,6 +35,14 @@ export default function WmsRegistrationScreen() {
   const { user } = useAuth();
   const { colors } = useTheme();
   const { t } = useLanguage();
+  const [savedReportsVisible, setSavedReportsVisible] = useState(false);
+  const [savedReportCount, setSavedReportCount] = useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadSavedScanReports('packing').then((list) => setSavedReportCount(list.length));
+    }, [])
+  );
   const [expandedDocNos, setExpandedDocNos] = useState<Record<string, boolean>>({});
 
   const toggleDocExpanded = useCallback((docNo: string) => {
@@ -180,7 +190,19 @@ export default function WmsRegistrationScreen() {
     const primaryDocNo = docNos.join(', ');
 
     try {
-      await Promise.all(docNos.map((docNo) => session.startDataSync(docNo)));
+      await Promise.all(
+        docNos.map((docNo) => {
+          const docDepts = Array.from(
+            new Set(
+              selectedScanRows
+                .filter((r) => r.doc_no === docNo)
+                .map((r) => r.department)
+                .filter(Boolean)
+            )
+          );
+          return session.startDataSync(docNo, docDepts);
+        })
+      );
       router.push({
         pathname: '/(tabs)/packing/wms-scanning',
         params: {
@@ -266,6 +288,45 @@ export default function WmsRegistrationScreen() {
             </Text>
           </TouchableOpacity>
         </View>
+
+        <TouchableOpacity
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginTop: 7,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            borderRadius: borderRadius.md,
+            borderWidth: 1,
+            backgroundColor: colors.primaryMuted,
+            borderColor: `${colors.primary}40`,
+          }}
+          activeOpacity={0.75}
+          onPress={() => setSavedReportsVisible(true)}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name="document-text-outline" size={16} color={colors.primary} />
+            <Text style={{ fontSize: 12, fontFamily: monoFont, fontWeight: '800', color: colors.primary }}>
+              {t('Saved Scan Report', 'Saved Scan Report')}
+            </Text>
+          </View>
+          <View
+            style={{
+              minWidth: 22,
+              height: 20,
+              paddingHorizontal: 6,
+              borderRadius: 10,
+              backgroundColor: colors.primary,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text style={{ fontSize: 11, fontFamily: monoFont, fontWeight: '800', color: '#0B0F14' }}>
+              {savedReportCount}
+            </Text>
+          </View>
+        </TouchableOpacity>
       </View>
 
       {/* REGISTER TAB */}
@@ -649,6 +710,13 @@ export default function WmsRegistrationScreen() {
         visible={session.registering || (session.loading && session.registrations.length === 0)}
         message={session.registering ? t('Registering Document...', 'Registering Document...') : t('Loading Registered Documents...', 'Loading Registered Documents...')}
         subtext={t('Communicating with WMS Server...', 'Communicating with WMS Server...')}
+      />
+
+      <SavedReportsModal
+        visible={savedReportsVisible}
+        module="packing"
+        onClose={() => setSavedReportsVisible(false)}
+        onReportsChanged={setSavedReportCount}
       />
     </View>
   );

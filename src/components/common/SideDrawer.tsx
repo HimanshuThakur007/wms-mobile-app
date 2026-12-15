@@ -104,12 +104,6 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ visible, onClose }) => {
 
   const secondaryMenuItems: DrawerMenuItem[] = [
     {
-      id: 'settings',
-      title: 'Terminal Settings',
-      icon: 'settings-outline',
-      route: '/(tabs)/settings',
-    },
-    {
       id: 'support',
       title: 'System Diagnostics',
       icon: 'shield-checkmark-outline',

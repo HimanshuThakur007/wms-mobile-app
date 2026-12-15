@@ -408,6 +408,7 @@ async function postScanningDataWithFallback(
 export async function fetchAndCacheScanningData(
   documentNumber: string,
   apiScope: ScanningApiScope = "wms",
+  departments?: string[],
 ): Promise<LocalScanningDataPayload | null> {
   const docNo = String(documentNumber || "").trim();
   if (!docNo) return null;
@@ -417,12 +418,17 @@ export async function fetchAndCacheScanningData(
   const phpUrl =
     apiScope === "ct" ? CT_SCANNING_DATA_API_URL : SCANNING_DATA_PHP_URL;
 
-  console.log(`[LocalCache] Background fetching scanning data (${apiScope}) for: ${docNo} -> ${primaryUrl}`);
+  const requestPayload: Record<string, any> = { document_number: docNo };
+  if (Array.isArray(departments) && departments.length > 0) {
+    requestPayload.department = departments;
+  }
+
+  console.log(`[LocalCache] Background fetching scanning data (${apiScope}) for: ${docNo} -> ${primaryUrl}`, JSON.stringify(requestPayload));
 
   const result = await postScanningDataWithFallback(
     primaryUrl,
     phpUrl,
-    JSON.stringify({ document_number: docNo }),
+    JSON.stringify(requestPayload),
   );
   if (!result) return null;
 
@@ -455,6 +461,7 @@ export async function syncDocumentScanningData(
     itemCount?: number,
   ) => void,
   apiScope: ScanningApiScope = "wms",
+  departments?: string[],
 ): Promise<{ success: boolean; itemCount: number; message: string }> {
   const docNo = String(documentNumber || "").trim();
   if (!docNo) {
@@ -466,6 +473,11 @@ export async function syncDocumentScanningData(
   const phpUrl =
     apiScope === "ct" ? CT_SCANNING_DATA_API_URL : SCANNING_DATA_PHP_URL;
 
+  const requestPayload: Record<string, any> = { document_number: docNo };
+  if (Array.isArray(departments) && departments.length > 0) {
+    requestPayload.department = departments;
+  }
+
   onProgress?.(15, "Connecting to WMS server...");
   await new Promise((r) => setTimeout(r, 120));
 
@@ -475,7 +487,7 @@ export async function syncDocumentScanningData(
     const result = await postScanningDataWithFallback(
       primaryUrl,
       phpUrl,
-      JSON.stringify({ document_number: docNo }),
+      JSON.stringify(requestPayload),
     );
 
     onProgress?.(65, "Receiving picklist data payload...");
@@ -521,12 +533,12 @@ export async function syncDocumentScanningData(
 }
 
 /**
- * Find item in local cache first. If not found locally, fallback to remote findItem API.
+ * Find item in local synced cache only. Does not call remote findItem API if not found.
  */
 export async function findItemLocalOrRemote(
   docNo: string,
   itemCode: string,
-  remoteFindItemFallback: (d: string, i: string) => Promise<ApiResponse>,
+  _remoteFindItemFallback?: (d: string, i: string) => Promise<ApiResponse>,
   apiScope: ScanningApiScope = "wms",
 ): Promise<ApiResponse> {
   const trimmedItem = String(itemCode || "").trim();
@@ -597,46 +609,18 @@ export async function findItemLocalOrRemote(
     };
   }
 
-  // 4. Not in local cache -> Fallback to remote API
+  // 4. Not in local synced cache -> Do not call remote API
   console.log(
     `\n======================================================\n` +
-      `🌐 [SCAN SOURCE] -> ITEM NOT IN LOCAL STORAGE\n` +
-      `   Fetching from Remote API: item='${trimmedItem}', doc='${trimmedDoc}'...\n` +
+      `❌ [SCAN SOURCE] -> ITEM NOT IN LOCAL SYNCED STORAGE\n` +
+      `   Item Code   : ${trimmedItem}\n` +
+      `   Doc Number  : ${trimmedDoc}\n` +
       `======================================================\n`,
   );
-  try {
-    const remoteRes = await remoteFindItemFallback(trimmedDoc, trimmedItem);
-    if (remoteRes && remoteRes.status === true) {
-      console.log(
-        `\n======================================================\n` +
-          `🌐 [SCAN SOURCE] -> SCANNED FROM REMOTE API\n` +
-          `   Item Code   : ${trimmedItem}\n` +
-          `   Doc Number  : ${trimmedDoc}\n` +
-          `   Department  : ${remoteRes.data?.department || "N/A"}\n` +
-          `   DO Quantity : ${remoteRes.data?.requested_quantity || 1}\n` +
-          `   Server Hit  : YES (Remote Network Call)\n` +
-          `======================================================\n`,
-      );
-      return {
-        ...remoteRes,
-        source: "remote_api",
-      };
-    } else {
-      console.log(
-        `❌ [SCAN SOURCE] -> Item not found on Remote API: ${remoteRes?.message || "Unknown error"}`,
-      );
-      return remoteRes;
-    }
-  } catch (err: any) {
-    console.error(
-      `❌ [SCAN SOURCE] -> Remote API network error:`,
-      err?.message,
-    );
-    return {
-      status: false,
-      message: err?.message || "Item not found on server.",
-    };
-  }
+  return {
+    status: false,
+    message: `Item '${trimmedItem}' not found in synced data for document ${trimmedDoc}.`,
+  };
 }
 
 // ============================================================================
@@ -1210,29 +1194,7 @@ export async function findPutawayItemLocalOrRemote(
     }
   }
 
-  // 5. If still not found, attempt dynamic remote fetch fallback
-  if (!localItem) {
-    try {
-      console.log(`[PutawayCache] Item '${trimmedItem}' not in local cache for GRN '${trimmedGrn}'. Attempting dynamic remote fetch...`);
-      const fetched = await fetchAndCachePutawayGrnItems({ grn_number: trimmedGrn });
-      if (fetched && fetched.status === true) {
-        const rawList = fetched.data || fetched.items || [];
-        const cleanSearch = trimmedItem.toLowerCase();
-        localItem = rawList.find((it: any) => {
-          const c1 = String(it.itemCode || it.itemcode || it.item_code || it.item || "").trim().toLowerCase();
-          const c2 = String(it.barcode || it.barcode1 || it.barcode2 || it.ean || it.sku || "").trim().toLowerCase();
-          return c1 === cleanSearch || (c2 && c2 === cleanSearch);
-        });
-        if (localItem) {
-          storageType = "Remote API dynamic fetch";
-        }
-      }
-    } catch (e: any) {
-      console.log('[PutawayCache] Dynamic fallback fetch error:', e?.message);
-    }
-  }
-
-  // 6. If found -> Return hit!
+  // 5. If found -> Return hit!
   if (localItem) {
     const code = localItem.itemCode || localItem.itemcode || trimmedItem;
     const desc =

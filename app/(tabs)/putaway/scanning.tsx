@@ -30,10 +30,13 @@ import {
   clearInProgressScannedItems,
   submitGrn,
   saveGrn,
+  validateBinMaster,
   PutawayGrnItem,
 } from '../../../src/services/api';
 import { CancelItemModal } from '../../../src/components/scanning/modals/CancelItemModal';
 import { EditQtyModal } from '../../../src/components/scanning/modals/EditQtyModal';
+import { ChangeBinModal } from '../../../src/components/scanning/modals/ChangeBinModal';
+import { saveModuleScanReport } from '../../../src/services/savedReportsStorage';
 import { ApiLoadingOverlay } from '../../../src/components/common/ApiLoadingOverlay';
 import { DuplicateItemModal } from '../../../src/components/scanning/modals/DuplicateItemModal';
 import {
@@ -66,6 +69,7 @@ interface PutawayManifestRowProps {
   colors: any;
   onOpenCancelModal: (id: number) => void;
   onOpenEditQtyModal: (item: PutawayScannedItem) => void;
+  onOpenEditBinModal: (item: PutawayScannedItem) => void;
 }
 
 const PutawayManifestRow = React.memo<PutawayManifestRowProps>(({
@@ -77,6 +81,7 @@ const PutawayManifestRow = React.memo<PutawayManifestRowProps>(({
   colors,
   onOpenCancelModal,
   onOpenEditQtyModal,
+  onOpenEditBinModal,
 }) => {
   const isCancelled = item.itemstatus === 'cancelled';
 
@@ -111,12 +116,23 @@ const PutawayManifestRow = React.memo<PutawayManifestRowProps>(({
       </View>
 
       {/* Target Bin Tag */}
-      <View style={{ width: 48 }}>
-        <View style={[styles.boxTag, { backgroundColor: colors.violetMuted }]}>
-          <Text style={[styles.boxTagText, { color: colors.violet }]} numberOfLines={1}>
+      <View style={{ width: 68 }}>
+        <TouchableOpacity
+          disabled={isCancelled}
+          onPress={() => !isCancelled && onOpenEditBinModal(item)}
+          style={[
+            styles.boxTag,
+            { backgroundColor: colors.violetMuted },
+            isCancelled && styles.boxTagDisabled,
+          ]}
+        >
+          <Text style={[styles.boxTagText, { color: colors.violet }]}>
             {item.bin_location}
           </Text>
-        </View>
+          {!isCancelled && (
+            <Ionicons name="pencil" size={8} color={colors.violet} />
+          )}
+        </TouchableOpacity>
       </View>
 
       {/* Item SKU / Code */}
@@ -127,14 +143,13 @@ const PutawayManifestRow = React.memo<PutawayManifestRowProps>(({
             { color: colors.textPrimary },
             isCancelled && [styles.rowTextCancelled, { color: colors.textMuted }],
           ]}
-          numberOfLines={1}
         >
           {item.itemcode}
         </Text>
       </View>
 
       {/* Ordered Quantity (ORD) */}
-      <View style={{ width: 34, alignItems: 'center' }}>
+      <View style={{ width: 32, alignItems: 'center' }}>
         <Text
           style={[
             styles.rowNum,
@@ -142,7 +157,7 @@ const PutawayManifestRow = React.memo<PutawayManifestRowProps>(({
             isCancelled && [styles.rowTextCancelled, { color: colors.textMuted }],
           ]}
         >
-          {item.requested_quantity}
+          {Math.floor(item.requested_quantity)}
         </Text>
       </View>
 
@@ -158,7 +173,7 @@ const PutawayManifestRow = React.memo<PutawayManifestRowProps>(({
           ]}
         >
           <Text style={[styles.packedQtyText, { color: colors.violet }]}>
-            {item.packedqty}
+            {Math.floor(item.packedqty)}
           </Text>
           {!isCancelled && <Ionicons name="pencil" size={8} color={colors.violet} />}
         </TouchableOpacity>
@@ -278,6 +293,12 @@ export default function PutawayScanningScreen() {
 
   const [pendingModalVisible, setPendingModalVisible] = useState(false);
 
+  const [changeBinVisible, setChangeBinVisible] = useState(false);
+  const [changeBinValue, setChangeBinValue] = useState('');
+  const [changingBin, setChangingBin] = useState(false);
+  const [changeBinError, setChangeBinError] = useState<string | null>(null);
+  const [editBinItem, setEditBinItem] = useState<PutawayScannedItem | null>(null);
+
   // Pre-load local storage data & restore saved in-progress scanned items for this GRN
   useEffect(() => {
     if (!activeGrn) return;
@@ -312,7 +333,7 @@ export default function PutawayScanningScreen() {
 
     const timer = setTimeout(() => {
       saveInProgressScannedItems(activeGrn, allScannedItems);
-    }, 150);
+    }, 600);
 
     return () => clearTimeout(timer);
   }, [allScannedItems, activeGrn]);
@@ -327,6 +348,10 @@ export default function PutawayScanningScreen() {
   const prevDuplicateVisible = useRef(duplicateVisible);
   const prevEditQtyVisible = useRef(editQtyVisible);
   const prevCancelModalVisible = useRef(cancelModalVisible);
+  const prevChangeBinVisible = useRef(changeBinVisible);
+  const anyModalOpenRef = useRef(false);
+  anyModalOpenRef.current =
+    duplicateVisible || editQtyVisible || cancelModalVisible || changeBinVisible || pendingModalVisible;
 
   const clearAndRefocus = () => {
     setItemCode('');
@@ -337,7 +362,7 @@ export default function PutawayScanningScreen() {
     refocusTimersRef.current = [];
 
     // Only refocus if no modal is open
-    const anyModalOpen = duplicateVisible || editQtyVisible || cancelModalVisible;
+    const anyModalOpen = duplicateVisible || editQtyVisible || cancelModalVisible || changeBinVisible;
     if (!anyModalOpen) {
       const t1 = setTimeout(() => { inputRef.current?.focus(); }, 80);
       const t2 = setTimeout(() => { inputRef.current?.focus(); }, 250);
@@ -349,12 +374,14 @@ export default function PutawayScanningScreen() {
     const wasOpen =
       prevDuplicateVisible.current ||
       prevEditQtyVisible.current ||
-      prevCancelModalVisible.current;
+      prevCancelModalVisible.current ||
+      prevChangeBinVisible.current;
 
     const isNowClosed =
       !duplicateVisible &&
       !editQtyVisible &&
-      !cancelModalVisible;
+      !cancelModalVisible &&
+      !changeBinVisible;
 
     if (wasOpen && isNowClosed) {
       clearAndRefocus();
@@ -363,7 +390,82 @@ export default function PutawayScanningScreen() {
     prevDuplicateVisible.current = duplicateVisible;
     prevEditQtyVisible.current = editQtyVisible;
     prevCancelModalVisible.current = cancelModalVisible;
-  }, [duplicateVisible, editQtyVisible, cancelModalVisible]);
+    prevChangeBinVisible.current = changeBinVisible;
+  }, [duplicateVisible, editQtyVisible, cancelModalVisible, changeBinVisible]);
+
+  const openChangeBinModal = () => {
+    refocusTimersRef.current.forEach((t) => clearTimeout(t));
+    refocusTimersRef.current = [];
+    anyModalOpenRef.current = true;
+    inputRef.current?.blur();
+    setEditBinItem(null);
+    setChangeBinValue('');
+    setChangeBinError(null);
+    setChangeBinVisible(true);
+  };
+
+  const openEditRowBinModal = useCallback((item: PutawayScannedItem) => {
+    refocusTimersRef.current.forEach((t) => clearTimeout(t));
+    refocusTimersRef.current = [];
+    anyModalOpenRef.current = true;
+    inputRef.current?.blur();
+    setEditBinItem(item);
+    setChangeBinValue(item.bin_location);
+    setChangeBinError(null);
+    setChangeBinVisible(true);
+  }, []);
+
+  const handleConfirmChangeBin = async () => {
+    const trimmedBin = changeBinValue.trim().toUpperCase();
+    if (!trimmedBin) {
+      setChangeBinError(t('Please enter destination Bin location.'));
+      return;
+    }
+
+    const currentTargetBin = editBinItem ? editBinItem.bin_location : binLocation;
+    if (trimmedBin === currentTargetBin.trim().toUpperCase()) {
+      setChangeBinVisible(false);
+      setEditBinItem(null);
+      return;
+    }
+
+    try {
+      setChangingBin(true);
+      setChangeBinError(null);
+      const res = await validateBinMaster(trimmedBin);
+
+      if (!res || res.status !== true) {
+        setChangeBinError(
+          res?.message || `Bin "${trimmedBin}" is not valid or not found in Bin Master.`
+        );
+        return;
+      }
+
+      const binData = Array.isArray(res.data) && res.data.length > 0 ? res.data[0] : (res.data || {});
+      const binDept = String(binData?.department || '').trim();
+
+      if (editBinItem) {
+        setAllScannedItems((prev) =>
+          prev.map((it) =>
+            it.id === editBinItem.id ? { ...it, bin_location: trimmedBin } : it
+          )
+        );
+      } else {
+        setBinLocation(trimmedBin);
+        if (binDept) {
+          setBinDepartment(binDept);
+        }
+      }
+      setChangeBinVisible(false);
+      setEditBinItem(null);
+    } catch (err: any) {
+      setChangeBinError(
+        err?.message || t('Unable to validate bin location. Please check network and try again.')
+      );
+    } finally {
+      setChangingBin(false);
+    }
+  };
 
   const handleProcessBarcode = async (scannedCode: string) => {
     if (scanTimerRef.current) {
@@ -792,7 +894,7 @@ export default function PutawayScanningScreen() {
                     grn: activeGrn,
                     department: deptsToSubmit,
                     vouchdate: vouchDateParam,
-                    bin_code: binLocation,
+                    bin_code: item.bin_location || binLocation,
                     item_code: item.itemcode,
                     qty: item.packedqty,
                     userid: userIdStr,
@@ -815,9 +917,29 @@ export default function PutawayScanningScreen() {
               const res = await submitGrn(submitPayload);
               console.log('[PutawayScanning] Submit GRN API Response:', res);
 
-              await clearInProgressScannedItems(activeGrn);
-
               const responseText = res?.message || (typeof res === 'object' ? JSON.stringify(res) : String(res));
+
+              await saveModuleScanReport({
+                module: 'putaway',
+                docNumber: activeGrn,
+                departments: deptsToSubmit,
+                serverMessage: responseText,
+                totalLines: activeItems.length,
+                totalSavedUnits: totalUnits,
+                totalRequestedUnits: pendingSummary.totalAssignedUnits,
+                items: allScannedItems.map((it) => ({
+                  id: it.id,
+                  itemcode: it.itemcode,
+                  itemname: it.itemname,
+                  locationLabel: it.bin_location || binLocation,
+                  requestedQty: Number(it.requested_quantity ?? 1) || 1,
+                  savedQty: Number(it.packedqty ?? 0),
+                  department: it.department,
+                  itemstatus: it.itemstatus || 'scanned',
+                })),
+              });
+
+              await clearInProgressScannedItems(activeGrn);
 
               Alert.alert(
                 t('Putaway Completed'),
@@ -866,13 +988,32 @@ export default function PutawayScanningScreen() {
     setEditQtyVisible(true);
   }, []);
 
+  const CART_PAGE_SIZE = 50;
+  const [loadedCartCount, setLoadedCartCount] = useState(CART_PAGE_SIZE);
+
+  useEffect(() => {
+    if (!showAllCartItems) {
+      setLoadedCartCount(CART_PAGE_SIZE);
+    }
+  }, [showAllCartItems]);
+
   const visibleCartItems = useMemo(
-    () => (allScannedItems.length === 0 ? [] : showAllCartItems ? allScannedItems : allScannedItems.slice(0, 5)),
-    [allScannedItems, showAllCartItems]
+    () =>
+      allScannedItems.length === 0
+        ? []
+        : showAllCartItems
+        ? allScannedItems.slice(0, loadedCartCount)
+        : allScannedItems.slice(0, 5),
+    [allScannedItems, showAllCartItems, loadedCartCount]
   );
 
+  const remainingCartItemsCount = showAllCartItems
+    ? Math.max(0, allScannedItems.length - visibleCartItems.length)
+    : 0;
+
   const keyExtractor = useCallback(
-    (item: PutawayScannedItem, idx: number) => (item.id ? `${item.id}-${idx}` : `putaway-${idx}`),
+    (item: PutawayScannedItem, idx: number) =>
+      item.id && item.id > 0 ? String(item.id) : `putaway-${idx}`,
     []
   );
 
@@ -898,6 +1039,7 @@ export default function PutawayScanningScreen() {
           colors={colors}
           onOpenCancelModal={handleOpenCancelRowModal}
           onOpenEditQtyModal={handleOpenEditQtyRowModal}
+          onOpenEditBinModal={openEditRowBinModal}
         />
       );
     },
@@ -908,6 +1050,7 @@ export default function PutawayScanningScreen() {
       colors,
       handleOpenCancelRowModal,
       handleOpenEditQtyRowModal,
+      openEditRowBinModal,
     ]
   );
 
@@ -966,7 +1109,7 @@ export default function PutawayScanningScreen() {
 
           <TouchableOpacity
             style={[styles.backBtn, { backgroundColor: colors.surface2, borderColor: colors.border }]}
-            onPress={() => router.back()}
+            onPress={openChangeBinModal}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Ionicons name="create-outline" size={12} color={colors.textSecondary} />
@@ -982,11 +1125,11 @@ export default function PutawayScanningScreen() {
           renderItem={renderPutawayRow}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          initialNumToRender={12}
-          maxToRenderPerBatch={15}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
           updateCellsBatchingPeriod={50}
-          windowSize={7}
-          removeClippedSubviews={Platform.OS === 'android'}
+          windowSize={5}
+          removeClippedSubviews={false}
           ListHeaderComponent={
             <>
               {/* ── Hardware Laser Scanner Receiver Card ─────────────── */}
@@ -1010,8 +1153,12 @@ export default function PutawayScanningScreen() {
                 onFocus={() => setInputFocused(true)}
                 onBlur={() => {
                   setInputFocused(false);
-                  if (!duplicateVisible && !editQtyVisible && !cancelModalVisible) {
-                    setTimeout(() => inputRef.current?.focus(), 60);
+                  if (!anyModalOpenRef.current) {
+                    setTimeout(() => {
+                      if (!anyModalOpenRef.current) {
+                        inputRef.current?.focus();
+                      }
+                    }, 60);
                   }
                 }}
               />
@@ -1023,8 +1170,8 @@ export default function PutawayScanningScreen() {
                     <Text style={[styles.tableCardTitle, { color: colors.textPrimary }]}>{t('Putaway Manifest')}</Text>
                     <Text style={[styles.tableCardSub, { color: colors.textMuted }]}>
                       {allScannedItems.length > 5 && !showAllCartItems
-                        ? `BIN ${binLocation} · ${t('Latest 5 of')} ${allScannedItems.length} ${t('items')}`
-                        : `BIN ${binLocation} · ${t('Showing all')} ${allScannedItems.length} ${t('items')}`}
+                        ? `${t('ALL BINS')} · ${t('Latest 5 of')} ${allScannedItems.length} ${t('items')}`
+                        : `${t('ALL BINS')} · ${t('Showing all')} ${allScannedItems.length} ${t('items')}`}
                     </Text>
                   </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -1072,9 +1219,9 @@ export default function PutawayScanningScreen() {
                 ) : (
                   <View style={[styles.tableHeaderRow, { backgroundColor: colors.surface2, borderBottomColor: colors.border }]}>
                     <Text style={[styles.thCell, { color: colors.textMuted, width: 24, textAlign: 'center' }]}>#</Text>
-                    <Text style={[styles.thCell, { color: colors.textMuted, width: 48 }]}>{t('BIN')}</Text>
-                    <Text style={[styles.thCell, { color: colors.textMuted, flex: 1 }]}>{t('SKU')}</Text>
-                    <Text style={[styles.thCell, { color: colors.textMuted, width: 34, textAlign: 'center' }]}>{t('ORD')}</Text>
+                    <Text style={[styles.thCell, { color: colors.textMuted, width: 68 }]}>{t('BIN')}</Text>
+                    <Text style={[styles.thCell, { color: colors.textMuted, flex: 1 }]}>{t('ITEM SKU')}</Text>
+                    <Text style={[styles.thCell, { color: colors.textMuted, width: 32, textAlign: 'center' }]}>{t('ORD')}</Text>
                     <Text style={[styles.thCell, { color: colors.textMuted, width: 44, textAlign: 'center' }]}>{t('PUT')}</Text>
                     <Text style={[styles.thCell, { color: colors.textMuted, width: 28, textAlign: 'center' }]}>{t('DIF')}</Text>
                     <Text style={[styles.thCell, { color: colors.textMuted, width: 50, textAlign: 'center' }]}>{t('STAT')}</Text>
@@ -1085,6 +1232,18 @@ export default function PutawayScanningScreen() {
           }
           ListFooterComponent={
             <>
+              {showAllCartItems && remainingCartItemsCount > 0 && (
+                <TouchableOpacity
+                  style={[styles.limitedCartFooter, { borderTopColor: colors.border, borderBottomColor: colors.border, borderBottomWidth: 1, backgroundColor: colors.surface2 }]}
+                  onPress={() => setLoadedCartCount((prev) => prev + CART_PAGE_SIZE)}
+                  activeOpacity={0.75}
+                >
+                  <Ionicons name="chevron-down-circle-outline" size={14} color={colors.violet} />
+                  <Text style={[styles.limitedCartFooterText, { color: colors.violet, fontWeight: '700' }]}>
+                    {t('Load More')} ({Math.min(CART_PAGE_SIZE, remainingCartItemsCount)} / {remainingCartItemsCount} {t('remaining')})
+                  </Text>
+                </TouchableOpacity>
+              )}
               {allScannedItems.length > 5 && !showAllCartItems && (
                 <View style={[styles.limitedCartFooter, { borderTopColor: colors.border, borderBottomColor: colors.border, borderBottomWidth: 1, backgroundColor: colors.surface2 }]}>
                   <Ionicons name="layers-outline" size={13} color={colors.violet} />
@@ -1228,6 +1387,26 @@ export default function PutawayScanningScreen() {
         onRemarksChange={setCancelRemarks}
         onClose={() => setCancelModalVisible(false)}
         onConfirm={handleCancelItem}
+      />
+
+      {/* CHANGE BIN MODAL */}
+      <ChangeBinModal
+        visible={changeBinVisible}
+        currentBin={editBinItem ? editBinItem.bin_location : binLocation}
+        value={changeBinValue}
+        loading={changingBin}
+        error={changeBinError}
+        onValueChange={(val) => {
+          setChangeBinValue(val);
+          if (changeBinError) setChangeBinError(null);
+        }}
+        onClose={() => {
+          if (!changingBin) {
+            setChangeBinVisible(false);
+            setEditBinItem(null);
+          }
+        }}
+        onConfirm={handleConfirmChangeBin}
       />
 
       {/* Global API Loading Overlay */}
@@ -1426,25 +1605,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tableCardTitle: {
-    fontSize: 15.5,
-    fontFamily: monoFont,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '700',
   },
   tableCardSub: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontFamily: monoFont,
     marginTop: 1,
   },
   tableCountBadge: {
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: borderRadius.sm,
     borderWidth: 1,
   },
   tableCountText: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontFamily: monoFont,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   emptyTable: {
     paddingVertical: 20,
@@ -1452,19 +1630,20 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   emptyIconBox: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 48,
+    height: 48,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 6,
   },
   emptyTableTitle: {
     fontSize: 15,
-    fontFamily: monoFont,
     fontWeight: '700',
   },
   emptyTableSub: {
     fontSize: 13,
+    fontFamily: monoFont,
   },
   tableBodyWrap: {
     width: '100%',
@@ -1480,7 +1659,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontFamily: monoFont,
     fontWeight: '800',
-    letterSpacing: 0.3,
+    paddingHorizontal: 2,
   },
   tableRow: {
     flexDirection: 'row',
@@ -1490,34 +1669,41 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   tableRowCancelled: {
-    opacity: 0.45,
+    opacity: 0.5,
   },
   rowTrashBtn: {
-    width: 22,
-    height: 22,
-    borderRadius: 4,
+    width: 24,
+    height: 24,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
   rowTrashBtnDisabled: {
-    opacity: 0.3,
+    backgroundColor: 'transparent',
   },
   boxTag: {
-    paddingHorizontal: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 5,
     paddingVertical: 3,
-    borderRadius: 5,
-    borderWidth: 1,
+    borderRadius: borderRadius.sm,
     alignSelf: 'flex-start',
+    maxWidth: '100%',
+  },
+  boxTagDisabled: {
+    opacity: 0.5,
   },
   boxTagText: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontFamily: monoFont,
     fontWeight: '800',
+    flexShrink: 1,
   },
   rowItemCode: {
     fontSize: 14,
     fontFamily: monoFont,
-    fontWeight: '800',
+    fontWeight: '700',
     letterSpacing: 0.2,
   },
   rowDescText: {
@@ -1531,7 +1717,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   rowNum: {
-    fontSize: 13.5,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '700',
   },
@@ -1539,31 +1725,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 3.5,
-    borderRadius: 5,
-    borderWidth: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: borderRadius.sm,
   },
   packedQtyPillDisabled: {
-    opacity: 0.5,
+    backgroundColor: 'transparent',
   },
   packedQtyText: {
-    fontSize: 13.5,
+    fontSize: 13,
     fontFamily: monoFont,
     fontWeight: '800',
   },
   rowDiffText: {
-    fontSize: 13.5,
+    fontSize: 13,
     fontFamily: monoFont,
+    fontWeight: '700',
   },
   statusBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2.5,
-    borderRadius: 4,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: borderRadius.sm,
     borderWidth: 1,
   },
   statusBadgeText: {
-    fontSize: 9.5,
+    fontSize: 9,
     fontFamily: monoFont,
     fontWeight: '800',
   },
@@ -1578,8 +1764,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderTopWidth: 1,
   },
   limitedCartFooterText: {

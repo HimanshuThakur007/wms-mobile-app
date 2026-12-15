@@ -21,6 +21,8 @@ import { AppHeader } from '../../../src/components/common/AppHeader';
 import { DocumentSelectSheet } from '../../../src/components/common/DocumentSelectSheet';
 import { DepartmentSelectSheet } from '../../../src/components/common/DepartmentSelectSheet';
 import { DataSyncModal } from '../../../src/components/common/DataSyncModal';
+import { SavedReportsModal } from '../../../src/components/scanning/modals/SavedReportsModal';
+import { loadSavedScanReports } from '../../../src/services/savedReportsStorage';
 import { syncDocumentScanningData } from '../../../src/services/localScanningCache';
 import { useDocumentRegistrationSession } from '../../../src/hooks/useDocumentRegistrationSession';
 import { borderRadius, spacing, monoFont } from '../../../src/constants/theme';
@@ -32,6 +34,14 @@ export default function ContainerRegistrationScreen() {
   const { user } = useAuth();
   const { colors } = useTheme();
   const { t } = useLanguage();
+  const [savedReportsVisible, setSavedReportsVisible] = useState(false);
+  const [savedReportCount, setSavedReportCount] = useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadSavedScanReports('container').then((list) => setSavedReportCount(list.length));
+    }, [])
+  );
   const [expandedDocNos, setExpandedDocNos] = useState<Record<string, boolean>>({});
 
   const toggleDocExpanded = useCallback((docNo: string) => {
@@ -180,7 +190,19 @@ export default function ContainerRegistrationScreen() {
     const primaryDocNo = docNos.join(', ');
 
     try {
-      await Promise.all(docNos.map((docNo) => session.startDataSync(docNo)));
+      await Promise.all(
+        docNos.map((docNo) => {
+          const docDepts = Array.from(
+            new Set(
+              selectedScanRows
+                .filter((r) => r.doc_no === docNo)
+                .map((r) => r.department)
+                .filter(Boolean)
+            )
+          );
+          return session.startDataSync(docNo, docDepts);
+        })
+      );
       router.push({
         pathname: '/(tabs)/packing/container-scanning',
         params: {
@@ -267,6 +289,45 @@ export default function ContainerRegistrationScreen() {
             </Text>
           </TouchableOpacity>
         </View>
+
+        <TouchableOpacity
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginTop: 7,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            borderRadius: borderRadius.md,
+            borderWidth: 1,
+            backgroundColor: colors.amberMuted,
+            borderColor: `${colors.amber}40`,
+          }}
+          activeOpacity={0.75}
+          onPress={() => setSavedReportsVisible(true)}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name="document-text-outline" size={16} color={colors.amber} />
+            <Text style={{ fontSize: 12, fontFamily: monoFont, fontWeight: '800', color: colors.amber }}>
+              {t('Saved Scan Report', 'Saved Scan Report')}
+            </Text>
+          </View>
+          <View
+            style={{
+              minWidth: 22,
+              height: 20,
+              paddingHorizontal: 6,
+              borderRadius: 10,
+              backgroundColor: colors.amber,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text style={{ fontSize: 11, fontFamily: monoFont, fontWeight: '800', color: '#0B0F14' }}>
+              {savedReportCount}
+            </Text>
+          </View>
+        </TouchableOpacity>
       </View>
 
       {session.tab === 'register' ? (
@@ -641,6 +702,13 @@ export default function ContainerRegistrationScreen() {
         statusText={session.syncStatusText}
         itemCount={session.syncItemCount}
         isComplete={session.syncComplete}
+      />
+
+      <SavedReportsModal
+        visible={savedReportsVisible}
+        module="container"
+        onClose={() => setSavedReportsVisible(false)}
+        onReportsChanged={setSavedReportCount}
       />
     </View>
   );

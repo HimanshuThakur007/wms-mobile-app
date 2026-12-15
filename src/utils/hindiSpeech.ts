@@ -56,15 +56,8 @@ voiceLookupPromise = resolveHindiVoice().then(() => {
 });
 
 export async function loadHindiSpeechSetting(): Promise<boolean> {
-  try {
-    const val = await SafeStorage.getItem(SPEECH_STORAGE_KEY);
-    if (val !== null && val !== undefined) {
-      isSpeechEnabled = val === 'true';
-    }
-  } catch (e) {
-    console.warn('Error loading speech setting:', e);
-  }
-  return isSpeechEnabled;
+  isSpeechEnabled = true;
+  return true;
 }
 
 export function isHindiSpeechEnabled(): boolean {

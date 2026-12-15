@@ -23,6 +23,7 @@ import { ThemeToggle } from '../../src/components/common/ThemeToggle';
 import { LanguageToggle } from '../../src/components/common/LanguageToggle';
 import { BrandLogo } from '../../src/components/common/BrandLogo';
 import { SafeStorage } from '../../src/utils/storage';
+import { getAppVersionInfo } from '../../src/utils/appVersion';
 import { borderRadius, spacing } from '../../src/constants/theme';
 
 const REMEMBER_EMAIL_KEY = 'wms_remembered_email';
@@ -37,6 +38,7 @@ export default function LoginScreen() {
   const { login, isLoading } = useAuth();
   const { colors, isDark } = useTheme();
   const { t } = useLanguage();
+  const { versionName, buildNumber } = getAppVersionInfo();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -233,7 +235,7 @@ export default function LoginScreen() {
                   isCompact && { fontSize: 13.5 },
                 ]}
               >
-                {t('Enterprise Warehouse Terminal')} · v2.4.1
+                {t('Enterprise Warehouse Terminal')} · v{versionName}
               </Text>
             </View>
           </View>
@@ -554,6 +556,9 @@ export default function LoginScreen() {
             <Text style={[styles.footerNote, { color: colors.textMuted }]}>
               {t('Secure access · Authorized personnel only')}
             </Text>
+            <Text style={[styles.versionText, { color: colors.textMuted }]}>
+              WMS Pro v{versionName} • Build {buildNumber}
+            </Text>
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -836,5 +841,11 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     textAlign: 'center',
     fontWeight: '500',
+  },
+  versionText: {
+    fontSize: 11,
+    textAlign: 'center',
+    fontWeight: '600',
+    opacity: 0.85,
   },
 });

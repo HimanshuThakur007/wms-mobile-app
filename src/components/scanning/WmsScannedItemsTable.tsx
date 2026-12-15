@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback } from 'react';
+import React, { useMemo, useCallback, useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -107,7 +107,7 @@ const WmsScannedItemRow = React.memo<WmsScannedItemRowProps>(({
             isCancelled && styles.boxTagDisabled,
           ]}
         >
-          <Text style={[styles.boxTagText, { color: colors.primary }]} numberOfLines={1}>
+          <Text style={[styles.boxTagText, { color: colors.primary }]}>
             {formattedBoxNo}
           </Text>
           {!isCancelled && (
@@ -123,7 +123,6 @@ const WmsScannedItemRow = React.memo<WmsScannedItemRowProps>(({
             { color: colors.textPrimary },
             isCancelled && [styles.rowTextCancelled, { color: colors.textMuted }],
           ]}
-          numberOfLines={1}
         >
           {item.itemcode}
         </Text>
@@ -229,13 +228,32 @@ export const WmsScannedItemsTable: React.FC<WmsScannedItemsTableProps> = React.m
   );
 
   const isEmptyOrLoading = (loading && allScannedItems.length === 0) || allScannedItems.length === 0;
+  const CART_PAGE_SIZE = 50;
+  const [loadedCount, setLoadedCount] = useState(CART_PAGE_SIZE);
+
+  useEffect(() => {
+    if (!showAllCartItems) {
+      setLoadedCount(CART_PAGE_SIZE);
+    }
+  }, [showAllCartItems]);
+
   const visibleItems = useMemo(
-    () => (isEmptyOrLoading ? [] : showAllCartItems ? allScannedItems : allScannedItems.slice(0, 5)),
-    [isEmptyOrLoading, showAllCartItems, allScannedItems]
+    () =>
+      isEmptyOrLoading
+        ? []
+        : showAllCartItems
+        ? allScannedItems.slice(0, loadedCount)
+        : allScannedItems.slice(0, 5),
+    [isEmptyOrLoading, showAllCartItems, allScannedItems, loadedCount]
   );
 
+  const remainingItemsCount = showAllCartItems
+    ? Math.max(0, allScannedItems.length - visibleItems.length)
+    : 0;
+
   const keyExtractor = useCallback(
-    (item: ScanItem, idx: number) => (item.id ? `${item.id}-${idx}` : `wms-${idx}`),
+    (item: ScanItem, idx: number) =>
+      item.id && item.id > 0 ? String(item.id) : `wms-${idx}`,
     []
   );
 
@@ -384,12 +402,24 @@ export const WmsScannedItemsTable: React.FC<WmsScannedItemsTableProps> = React.m
 
   const footerElement = (
     <>
+      {!isEmptyOrLoading && showAllCartItems && remainingItemsCount > 0 && (
+        <TouchableOpacity
+          style={[styles.limitedCartFooter, { borderTopColor: colors.border, borderBottomColor: colors.border, borderBottomWidth: 1, backgroundColor: colors.surface2 }]}
+          onPress={() => setLoadedCount((prev) => prev + CART_PAGE_SIZE)}
+          activeOpacity={0.75}
+        >
+          <Ionicons name="chevron-down-circle-outline" size={14} color={colors.primary} />
+          <Text style={[styles.limitedCartFooterText, { color: colors.primary, fontWeight: '700' }]}>
+            {t('Load More')} ({Math.min(CART_PAGE_SIZE, remainingItemsCount)} / {remainingItemsCount} {t('remaining')})
+          </Text>
+        </TouchableOpacity>
+      )}
       {!isEmptyOrLoading && allScannedItems.length > 5 && (
         <View style={[styles.limitedCartFooter, { borderTopColor: colors.border, borderBottomColor: colors.border, borderBottomWidth: 1, backgroundColor: colors.surface2 }]}>
           <Ionicons name="layers-outline" size={13} color={colors.primary} />
           <Text style={[styles.limitedCartFooterText, { color: colors.textMuted }]}>
             {showAllCartItems
-              ? `${t('Showing all')} ${allScannedItems.length} ${t('scanned items · All items are saved & counted')}`
+              ? `${t('Showing')} ${visibleItems.length} ${t('of')} ${allScannedItems.length} ${t('scanned items · All items are saved & counted')}`
               : `${t('Showing latest 5 of')} ${allScannedItems.length} ${t('scanned items · All items are saved & counted')}`}
           </Text>
         </View>
@@ -408,11 +438,11 @@ export const WmsScannedItemsTable: React.FC<WmsScannedItemsTableProps> = React.m
       contentContainerStyle={contentContainerStyle}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      initialNumToRender={12}
-      maxToRenderPerBatch={15}
+      initialNumToRender={10}
+      maxToRenderPerBatch={10}
       updateCellsBatchingPeriod={50}
-      windowSize={7}
-      removeClippedSubviews={Platform.OS === 'android'}
+      windowSize={5}
+      removeClippedSubviews={false}
     />
   );
 });

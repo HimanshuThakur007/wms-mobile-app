@@ -95,7 +95,7 @@ export function calculateScanSummary(
       }
       packedQty += Number(it.packedqty || 0);
       activeRequestedSum += Number(it.requested_quantity || 1);
-      const code = String(it.itemcode || '').trim().toLowerCase();
+      const code = String(it.itemcode || (it as any).item || '').trim().toLowerCase();
       if (code) {
         scannedCodeSet.add(code);
       }
@@ -119,7 +119,13 @@ export function calculateScanSummary(
     requestedQty = activeRequestedSum;
   }
 
-  const pendingItems = Math.max(0, totalItems - scannedItemsCount);
+  const pendingItems =
+    picklistItems.length > 0
+      ? picklistItems.reduce((count, pi) => {
+          const code = String(pi.itemcode || pi.item || '').trim().toLowerCase();
+          return !code || !scannedCodeSet.has(code) ? count + 1 : count;
+        }, 0)
+      : 0;
 
   return {
     total_items: totalItems,
@@ -130,6 +136,27 @@ export function calculateScanSummary(
     revised_items: revisedCount,
     cancelled_items: cancelledCount,
   };
+}
+
+/**
+ * Returns picklist items that do not have a non-cancelled scanned entry.
+ */
+export function getPendingPicklistItems<T extends { itemcode?: string; item?: string }>(
+  allScannedItems: ScanItem[],
+  picklistItems: T[]
+): T[] {
+  if (!picklistItems || picklistItems.length === 0) return [];
+  const activeScannedCodes = new Set<string>();
+  for (let i = 0; i < allScannedItems.length; i++) {
+    const it = allScannedItems[i];
+    if (it.itemstatus === 'cancelled') continue;
+    const code = String(it.itemcode || (it as any).item || '').trim().toLowerCase();
+    if (code) activeScannedCodes.add(code);
+  }
+  return picklistItems.filter((pi) => {
+    const code = String(pi.itemcode || pi.item || '').trim().toLowerCase();
+    return !code || !activeScannedCodes.has(code);
+  });
 }
 
 export function calculateSkuStatsMap(allScannedItems: ScanItem[]): Map<string, SkuStat> {

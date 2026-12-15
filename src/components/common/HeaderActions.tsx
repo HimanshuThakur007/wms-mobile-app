@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, TouchableOpacity, StyleSheet, Alert } from 'react-native';
-import { useRouter, usePathname } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -8,21 +8,16 @@ import { useLanguage } from '../../context/LanguageContext';
 import { LanguageToggle } from './LanguageToggle';
 
 interface HeaderActionsProps {
-  showSettings?: boolean;
   showLogout?: boolean;
 }
 
 export const HeaderActions: React.FC<HeaderActionsProps> = ({
-  showSettings = true,
   showLogout = true,
 }) => {
   const router = useRouter();
-  const pathname = usePathname();
   const { logout } = useAuth();
   const { colors } = useTheme();
   const { t } = useLanguage();
-
-  const isSettings = pathname === '/(tabs)/settings' || pathname === '/settings';
 
   const handleLogout = () => {
     Alert.alert(
@@ -45,20 +40,6 @@ export const HeaderActions: React.FC<HeaderActionsProps> = ({
   return (
     <View style={styles.container}>
       <LanguageToggle />
-      {showSettings && !isSettings && (
-        <TouchableOpacity
-          style={[
-            styles.btn,
-            { backgroundColor: colors.surface2, borderColor: colors.border },
-          ]}
-          onPress={() => router.push('/(tabs)/settings')}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          activeOpacity={0.7}
-        >
-          <Ionicons name="settings-outline" size={18} color={colors.textSecondary} />
-        </TouchableOpacity>
-      )}
-
       {showLogout && (
         <TouchableOpacity
           style={[

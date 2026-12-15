@@ -164,8 +164,13 @@ export async function loginUser(
  */
 export async function getDocuments(
   apiScope: ScanningApiScope = "wms",
+  userId?: number | string,
 ): Promise<DocumentType[]> {
-  const response = await fetch(`${getWmsApiUrl(apiScope)}?action=get_documents`, {
+  const userParam =
+    userId !== undefined && userId !== null && String(userId).trim() !== ""
+      ? `&user_id=${encodeURIComponent(String(userId))}`
+      : "";
+  const response = await fetch(`${getWmsApiUrl(apiScope)}?action=get_documents${userParam}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -265,7 +270,7 @@ export async function registerDocument(
 
   if (res?.status === true && docNumber) {
     // Background fetch & cache picklist items for this document
-    fetchAndCacheScanningData(docNumber, apiScope).catch((err) => {
+    fetchAndCacheScanningData(docNumber, apiScope, requestBody.departments).catch((err) => {
       console.log("Background caching error:", err);
     });
   }
@@ -367,7 +372,7 @@ export async function findItemRemote(
 }
 
 /**
- * Lookup item details: Searches locally first. If not found locally, falls back to remote API.
+ * Lookup item details from local synced storage only (no remote fallback).
  */
 export async function findItem(
   docNo: string,
@@ -377,7 +382,7 @@ export async function findItem(
   return findItemLocalOrRemote(
     docNo,
     itemCode,
-    (d, i) => findItemRemote(d, i, apiScope),
+    undefined,
     apiScope,
   );
 }

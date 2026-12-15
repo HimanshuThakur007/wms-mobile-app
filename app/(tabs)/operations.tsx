@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,11 +9,13 @@ import {
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../src/context/ThemeContext';
 import { useLanguage } from '../../src/context/LanguageContext';
 import { AppHeader } from '../../src/components/common/AppHeader';
+import { SavedReportsModal } from '../../src/components/scanning/modals/SavedReportsModal';
+import { loadSavedScanReports, SavedReportModule } from '../../src/services/savedReportsStorage';
 import { borderRadius, spacing } from '../../src/constants/theme';
 
 const monoFont = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
@@ -23,6 +25,32 @@ export default function OperationsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const { t } = useLanguage();
+
+  const [activeReportModule, setActiveReportModule] = useState<SavedReportModule | null>(null);
+  const [reportCounts, setReportCounts] = useState<Record<SavedReportModule, number>>({
+    packing: 0,
+    container: 0,
+    putaway: 0,
+  });
+
+  const refreshReportCounts = useCallback(async () => {
+    const [p, c, put] = await Promise.all([
+      loadSavedScanReports('packing'),
+      loadSavedScanReports('container'),
+      loadSavedScanReports('putaway'),
+    ]);
+    setReportCounts({
+      packing: p.length,
+      container: c.length,
+      putaway: put.length,
+    });
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshReportCounts();
+    }, [refreshReportCounts])
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
@@ -80,6 +108,20 @@ export default function OperationsScreen() {
               </View>
             </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            style={[styles.reportStripBtn, { backgroundColor: colors.primaryMuted, borderColor: `${colors.primary}40` }]}
+            activeOpacity={0.75}
+            onPress={() => setActiveReportModule('packing')}
+          >
+            <Ionicons name="document-text-outline" size={15} color={colors.primary} />
+            <Text style={[styles.reportStripText, { color: colors.primary }]}>
+              {t('Saved Scan Report', 'Saved Scan Report')}
+            </Text>
+            <View style={[styles.reportCountPill, { backgroundColor: colors.primary }]}>
+              <Text style={styles.reportCountPillText}>{reportCounts.packing}</Text>
+            </View>
+          </TouchableOpacity>
         </View>
 
         {/* Container Packing Node Card */}
@@ -122,6 +164,20 @@ export default function OperationsScreen() {
               </View>
             </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            style={[styles.reportStripBtn, { backgroundColor: colors.amberMuted, borderColor: `${colors.amber}40` }]}
+            activeOpacity={0.75}
+            onPress={() => setActiveReportModule('container')}
+          >
+            <Ionicons name="document-text-outline" size={15} color={colors.amber} />
+            <Text style={[styles.reportStripText, { color: colors.amber }]}>
+              {t('Saved Scan Report', 'Saved Scan Report')}
+            </Text>
+            <View style={[styles.reportCountPill, { backgroundColor: colors.amber }]}>
+              <Text style={styles.reportCountPillText}>{reportCounts.container}</Text>
+            </View>
+          </TouchableOpacity>
         </View>
 
         {/* Putaway Node Card */}
@@ -164,6 +220,20 @@ export default function OperationsScreen() {
               </View>
             </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            style={[styles.reportStripBtn, { backgroundColor: colors.violetMuted, borderColor: `${colors.violet}40` }]}
+            activeOpacity={0.75}
+            onPress={() => setActiveReportModule('putaway')}
+          >
+            <Ionicons name="document-text-outline" size={15} color={colors.violet} />
+            <Text style={[styles.reportStripText, { color: colors.violet }]}>
+              {t('Saved Scan Report', 'Saved Scan Report')}
+            </Text>
+            <View style={[styles.reportCountPill, { backgroundColor: colors.violet }]}>
+              <Text style={styles.reportCountPillText}>{reportCounts.putaway}</Text>
+            </View>
+          </TouchableOpacity>
         </View>
 
         {/* Logistics & Warehouse Control */}
@@ -206,6 +276,17 @@ export default function OperationsScreen() {
           </TouchableOpacity>
         ))}
       </ScrollView>
+
+      <SavedReportsModal
+        visible={activeReportModule !== null}
+        module={activeReportModule || 'packing'}
+        onClose={() => setActiveReportModule(null)}
+        onReportsChanged={(count) => {
+          if (activeReportModule) {
+            setReportCounts((prev) => ({ ...prev, [activeReportModule]: count }));
+          }
+        }}
+      />
     </View>
   );
 }
@@ -318,6 +399,37 @@ const styles = StyleSheet.create({
     fontFamily: monoFont,
     fontWeight: '600',
     marginTop: 1,
+  },
+  reportStripBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+  },
+  reportStripText: {
+    fontSize: 12,
+    fontFamily: monoFont,
+    fontWeight: '800',
+    flex: 1,
+  },
+  reportCountPill: {
+    minWidth: 22,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reportCountPillText: {
+    fontSize: 11,
+    fontFamily: monoFont,
+    fontWeight: '800',
+    color: '#0B0F14',
   },
   moduleCard: {
     flexDirection: 'row',
